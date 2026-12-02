@@ -1,3 +1,4 @@
+import {currentTraceHeaders} from '@devmesh/storage-sqlite';
 import {Message,SendMessageRequest,Task} from '@a2a-js/sdk';
 import {ClientFactory,JsonRpcTransportFactory,DefaultAgentCardResolver} from '@a2a-js/sdk/client';
 import {parseContract,preparationDelegation,workDelegation} from '@devmesh/contracts';
@@ -9,7 +10,7 @@ async function boundClient(endpoint:EndpointConfig,token:string,signal:AbortSign
   const fetchImpl:typeof fetch=async(input,init)=>{
     const url=new URL(input instanceof Request?input.url:input).href;
     if(!allowed.has(url))throw new Error('Preparation transport URL changed');
-    const headers=new Headers(init?.headers);headers.set('Authorization','Bearer '+token);
+    const headers=new Headers(init?.headers);headers.set('Authorization','Bearer '+token);for(const [name,value] of Object.entries(currentTraceHeaders()))headers.set(name,value);
     const deadline=AbortSignal.timeout(10000);
     return fetch(input,{...init,headers,redirect:'error',signal:AbortSignal.any([signal,deadline,...(init?.signal?[init.signal]:[])])});
   };

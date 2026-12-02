@@ -1,6 +1,8 @@
 import { createHash,randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { parseContract,roleOutput,opaqueKey } from '@devmesh/contracts';
+import {withTraceContext,traceAsync} from '@devmesh/storage-sqlite';
+import type {TraceSink} from '@devmesh/storage-sqlite';
 import { canonical,StorageError } from '@devmesh/storage-sqlite';
 import type { SqliteStorage,ExecutionHostView,RuntimeToolView,RuntimeWorkspaceResult } from '@devmesh/storage-sqlite';
 import { SessionStore } from '@devmesh/blob-store';
@@ -35,12 +37,16 @@ export class AgentRuntime {
  readonly sessions:SessionStore;
  readonly roles:RoleRegistry;
  readonly #tools:Map<string,RuntimeTool>;
-  constructor(readonly storage:SqliteStorage,readonly content:LocalContentStore,providers:ModelProvider[],tools:RuntimeTool[]=[],readonly tokenLimit=100000,readonly workspace?:RuntimeWorkspaceLifecycle,readonly progress?:ModelProgressSink){
+  constructor(readonly storage:SqliteStorage,readonly content:LocalContentStore,providers:ModelProvider[],tools:RuntimeTool[]=[],readonly tokenLimit=100000,readonly workspace?:RuntimeWorkspaceLifecycle,readonly progress?:ModelProgressSink,readonly traceSink?:TraceSink){
   if(!Number.isSafeInteger(tokenLimit)||tokenLimit<1)throw new Error('An explicit positive token budget is required');
   this.sessions=new SessionStore(content);this.roles=new RoleRegistry(providers);this.#tools=new Map();
   for(const t of tools){parseContract(opaqueKey,t.name);if(this.#tools.has(t.name))throw new Error('Duplicate tool name');this.#tools.set(t.name,Object.freeze({...t}));}
  }
  async execute(claim:ExecutionClaim,signal=new AbortController().signal):Promise<RuntimeOutcome>{
+  let trace;try{const task=await this.storage.request('getAcceptedTaskSnapshot',claim),operationId=(task as {history?:{parts?:{data?:{operationId?:string}}[]}[]}).history?.[0]?.parts?.[0]?.data?.operationId;if(operationId)trace=await this.storage.request('getTraceContext',{operationId});}catch{/* Diagnostic context is optional; execution still revalidates its claim. */}
+  return trace?withTraceContext({...trace,asyncBoundary:true},()=>this.executeClaim(claim,signal),this.traceSink):this.executeClaim(claim,signal);
+ }
+ private async executeClaim(claim:ExecutionClaim,signal:AbortSignal):Promise<RuntimeOutcome>{
   let host:ExecutionHostView|undefined,sessionId:string|undefined,started=false,sent=false,responseSaved=false;
    let lease:ExecutionGrantLease|undefined,workspacePending=false;
   try{
@@ -85,7 +91,7 @@ export class AgentRuntime {
     await this.sessions.saveRequest(meta(),{kind:'modelRequest',sessionId,stepNo,contextSnapshotId:String(context.result!.contextSnapshotId),configHash},request);
     await this.storage.request('markRuntimeModelSent',{activationId:host.activationId,stepNo,reservedTokens:reserved});sent=true;responseSaved=false;
     const progress=provider.config.responseMode==='sse'?await beginModelProgress(this.storage,host.principalId,host.runId,role.role,this.progress):undefined;
-    const response=await provider.complete(request,signal,progress?.delta).catch(error=>{progress?.interrupted();throw error;});
+    const response=await traceAsync('agent.model',()=>provider.complete(request,signal,progress?.delta),{'devmesh.run_id':host!.runId,'devmesh.attempt_id':host!.attemptId},undefined,this.traceSink).catch(error=>{progress?.interrupted();throw error;});
     const saved=await this.sessions.saveResponse(meta(),{kind:'modelResponse',sessionId,stepNo,activationId:host.activationId,state:response.finishReason==='stop'||response.finishReason==='tool_calls'?'RESPONDED':'INTERRUPTED',providerRequestId:response.requestId,usage:response.usage},response).catch(error=>{progress?.interrupted();throw error;});responseSaved=true;sent=false;
     if(['stop','tool_calls'].includes(response.finishReason))progress?.persisted();else progress?.interrupted();
     await this.storage.request('accountRuntimeModel',{activationId:host.activationId,stepNo});
@@ -149,6 +155,10 @@ export class AgentRuntime {
   const meta={principalId:host.principalId,scopeId:host.runId,idempotencyKey:randomUUID()};
   const saved=await this.sessions.append(meta,{kind:'message',sessionId:op.sessionId,activationId:op.activationId,stepNo:op.stepNo,toolCallId:op.toolCallId,messageKind:'tool-result',clientMessageId:'tool-result.'+op.stepNo+'.'+op.toolCallId},canonical(result));
   return this.storage.request('finishRuntimeTool',{activationId:op.activationId,operationId:op.operationId,resultMessageId:String(saved.result!.messageId),failed:result.state==='FAILED'});
+ }
+ async reconcileAttempt(principalId:string,runId:string,attemptId:string){
+  const state=await this.storage.request('getRecoveryRuntimeState',{principalId,runId,attemptId});if(!state)return;
+  for(const call of state.calls)await this.reconcileTool(state.host,call.stepNo,call.toolCallId,call.toolName);
  }
  /** Queries an existing operation only; no admission, replay or activation restart. */
  async reconcileTool(host:ExecutionHostView,stepNo:number,toolCallId:string,toolName:string){

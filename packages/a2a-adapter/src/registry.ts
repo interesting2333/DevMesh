@@ -23,6 +23,14 @@ export class AgentRegistry {
   try{return await this.storage.request('assertRegistryTarget',{...this.version,endpointId:b.endpointId,revision:b.revision,cardHash:e.config.cardHash});}
   catch(error){if(error instanceof StorageError&&error.code==='REGISTRY_PROJECTION_STALE')this.closeAdmission();throw error;}
  }
+ evaluateCandidates(workflowRole:string,requirement:{requiredSkills:string[];outputSchemaIds:string[];allowedExecutionProfileRefs:string[]},callerId:string){
+  const s=this.#snapshot;if(!s?.generationId)throw new StorageError('REGISTRY_NOT_READY',503,'No committed expert pool');const at=new Date().toISOString();
+  return (s.capabilityProfiles??[]).flatMap(profile=>{const endpoint=s.endpoints.find(e=>e.config.endpointId===profile.endpointId&&e.config.revision===profile.revision);if(!endpoint||endpoint.config.role!==workflowRole)return [];
+   const reasonCodes:string[]=[];if(!endpoint.config.enabled||endpoint.lifecycle!=='ACTIVE')reasonCodes.push('ENDPOINT_DRAINING');if(endpoint.status!=='HEALTHY'||!endpoint.expiresAt||endpoint.expiresAt<=at)reasonCodes.push('ENDPOINT_UNHEALTHY');if(!endpoint.config.allowedCallers.includes(callerId))reasonCodes.push('CALLER_NOT_ALLOWED');if(!requirement.requiredSkills.every(skill=>endpoint.config.supportedSkills.includes(skill)))reasonCodes.push('MISSING_REQUIRED_SKILL');if(!requirement.outputSchemaIds.every(schema=>profile.outputSchemaIds.includes(schema)))reasonCodes.push('OUTPUT_SCHEMA_UNSUPPORTED');if(!requirement.allowedExecutionProfileRefs.includes(profile.executionProfileRef))reasonCodes.push('EXECUTION_PROFILE_NOT_APPROVED');
+   return [{endpoint,profile,queueDepth:s.endpointLoad?.[profile.endpointId]??0,eligible:!reasonCodes.length,reasonCodes:reasonCodes.length?reasonCodes:['SKILL_MATCHED','OUTPUT_SCHEMA_MATCHED']}];
+  }).sort((a,b)=>a.profile.priority-b.profile.priority||a.queueDepth-b.queueDepth||(a.profile.endpointId<b.profile.endpointId?-1:a.profile.endpointId>b.profile.endpointId?1:0));
+ }
+ candidates(workflowRole:string,requirement:{requiredSkills:string[];outputSchemaIds:string[];allowedExecutionProfileRefs:string[]},callerId:string){return this.evaluateCandidates(workflowRole,requirement,callerId).filter(candidate=>candidate.eligible);}
  async reconcile(manifestInput:unknown,resolveCredential:CredentialResolver,timeoutMs=3000){
   this.closeAdmission();const manifest=parseContract(agentManifest,manifestInput),before=await this.storage.request('getRegistrySnapshot',{});
   const checks=await Promise.all(manifest.endpoints.map(e=>this.probe(e,resolveCredential,timeoutMs)));

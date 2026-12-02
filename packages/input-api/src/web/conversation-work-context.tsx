@@ -22,6 +22,7 @@ export function ConversationPlanCard({context,canWrite,busy,execution,onConfirm,
  const review=context.plan;if(!review)return null;const confirmed=!!review.confirmation||!!review.executionAuthorization;
  return <section className="conversation-plan card" aria-label="当前方案"><div className="plan-heading"><span className="eyebrow">{confirmed?'当前方案':'请审阅方案'}</span><span className="plan-version">v{review.planRevision} · 需求 v{review.requirementRevision}</span></div><h2>{context.project.name}</h2>
  <ul className="plan-scope">{context.understanding.understanding?.requirements.slice(0,4).map(r=><li key={r.id}>{r.statement}</li>)}</ul>
+ {review.executionProfile&&<div className="plan-note"><strong>本方案包含专家能力要求</strong>{review.executionProfile.works.map(w=><p key={w.workId}>{w.workId} · {w.requiredSkills.join("、")||"按角色选择"} · {w.outputSchemaIds.join("、")}</p>)}</div>}
  <div className="plan-work-summary">{review.plan.works.map(w=><span key={w.workId}>{roles[w.role]??w.role}</span>)}</div>
  {!execution&&<p className="plan-note">可以确认方案；代码运行与测试环境尚未连接，确认后仍需等待执行条件。</p>}
  {context.run.controlGate==='PAUSED'&&<p className="plan-note">任务已暂停，确认后仍保持暂停。</p>}

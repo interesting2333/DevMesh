@@ -8,7 +8,7 @@ import {understandingView} from './preparation.js';
 export const conversationMode=z.enum(['EXECUTE','PLAN']);
 export const conversationState=z.enum(['IDLE','QUEUED','THINKING','WORKING','WAITING_USER','WAITING_CONFIRMATION','PAUSING','PAUSED','CANCELLING','CANCELLED','BLOCKED','UNKNOWN','COMPLETED']);
 export const conversationCreate=z.strictObject({clientConversationId:z.uuid(),title:z.string().trim().min(1).max(80).optional(),projectId:ids.project.optional(),spaceId:opaqueKey.optional()});
-export const conversationPlanBasis=z.strictObject({runId:ids.run,planRevision:revision,requirementRevision:revision,reviewHash:z.string().regex(/^[a-f0-9]{64}$/),resourceRevision:revision});
+export const conversationPlanBasis=z.strictObject({runId:ids.run,planRevision:revision,requirementRevision:revision,reviewHash:z.string().regex(/^[a-f0-9]{64}$/),resourceRevision:revision,executionProfileHash:z.string().regex(/^[a-f0-9]{64}$/).optional()});
 const conversationTitle=z.string().trim().min(1).max(80).refine(v=>!Array.from(v).some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127),'Title must be one line');
 export const conversationRename=z.strictObject({name:conversationTitle,previousName:z.string().min(1).max(80)});
 export const conversationDelete=z.strictObject({revision});

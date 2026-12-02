@@ -28,3 +28,4 @@ export * from './conversation.js';
 export * from './workbench-spaces.js';
 
 export * from './assistant-task.js';
+export * from './collaboration.js';

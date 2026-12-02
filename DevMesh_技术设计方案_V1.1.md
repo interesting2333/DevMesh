@@ -460,6 +460,12 @@ UNKNOWN、PAUSING和CANCELLING分别保留原请求或实际收尾状态，不�
 
 新增业务实体 workbench_spaces（owner、name、description、directory、revision、软删除），区别于物理代码分配 workspace_allocations。conversations.space_id 表达任务分组，directory_binding_json 冻结代码目录身份与创建提交；空间编辑和任务迁移均不能改写冻结绑定。空间只有无可见任务且并非最后一个时可删除，保留关联项目／执行／审计。新用户未持久化默认空间由 GET 返回 persisted:false 的确定性虚拟实体，实际写事务落库。
 
+### 10. A2A 协作开发增量（2026-12-01）
+
+新增 PlanExecutionProfile 冻结每项工作的技能、输出和允许配置；TeamSelectionSnapshot 保存一次准入选择，不能改变在途 Attempt 的专家。RecoveryCheck 是原任务查询进度，不是新的执行尝试。OperationPreflight 分为 PLAN_SCOPE 和 ACTIVE_REQUEST：前者不产生执行授权，后者绑定原工具请求并在真实执行前重新授权、检查目标与 CAS。Task completed、verified 和 accepted 继续分别判定。
+
+此增量由用户授权开发；正式工作包和门槛仍按台账，真实环境验收见专项实施记录。
+
 ---
 
 ## 11. Agent与协议详细设计
@@ -1082,6 +1088,12 @@ ConversationRuntime为唯一面向用户的协调入口。一次有界模型调�
 ConversationRuntime 的仓库上下文由受信任宿主 LocalWorkbenchDirectories 解析，按当前会话权限读取冻结 commit 的有界源文件（最多6个、总24KB，检查前30个候选，排除敏感／无效路径）。模型输入中的空间说明和代码作为数据，不扩大工具授权。输入项目及迭代与 workbench_run_sources 原子登记，PreparationRuntime.workspaceBootstrap 优先读取该 Run 来源，再使用原全局模板回退；原始用户正文不改写。LocalManagedWorkspaces.resolveSource 可由宿主注入 directories.projectSource，将冻结提交导入隔离 bare 仓库；仍使用已有围栏、清单验证和执行许可，目录绑定不表示 Runner 已接入。
 
 准备任务仅在 WAITING 采集冻结提交材料；已派发原请求恢复使用已保存材料，不重新依赖本地源目录。
+
+### 11. A2A 专家池与受控执行增量（2026-12-01）
+
+manifest v1 原形及 hash 语义保留；v2 允许同角色多个端点，显式默认绑定与 capabilityProfiles 随 Registry generation 原子提交。本地专家以稳定 agentKey 路由，历史身份不得复用。计划确认附 executionProfileHash；无 profile 继续默认绑定。调度用技能、输出、配置、健康、调用权限做硬筛选，按优先级、已提交的队列观测和端点 ID 稳定排序，不调用评分模型。先选人再做该配置的资源规划，准入重验投影，原子冻结选择、资源与派发；同角色单 Attempt／每 Run 两角色并发限制不变。
+
+repo.writeFile、repo.deleteFile、repo.commit、tests.start 提供只读 inspect，复用参数、绑定与路径检查；审计持久化后再次授权，再由原围栏和 CAS 执行。已有 operation 优先检查不可变请求，沿用原 query/reconcile。批准的目录前缀语义保留，不开放 glob。MCP 严格 v1 请求不增加客户端 preflightId。首期不覆盖任意 Shell 或独立远端工具的执行边界。
 
 ---
 
@@ -1749,6 +1761,14 @@ GET /api/v1/conversations/{id}/execution-details?sessionId=... 在会话ACL下�
 
 助手历史列表在详情顶部按需展开。摘要按输入版本对应已提交的用户消息，并附执行开始时间。读取接口提供当前需求以及最近已保存的成果和 HTML 预览所对应的执行身份。即使接口为兼容调用方回传上次执行，前端的默认范围仍锚定当前输入。选中历史后按同一执行身份读取五个页签及精确版本的成果文件。
 
+### 12. A2A 协作工作台增量（2026-12-01）
+
+主对话、原工作台和执行详情直接显示真实 A2A 摘要，展开为专家分工、协作过程、安全检查、恢复核对。普通助手／未派发／默认绑定／池选择分开显示；范围预检不计入实际安全拦截。按 Work 筛选、原 Task／Attempt／Trace ID 与提交依据可见，核对按钮仅创建原任务查询。
+
+新增当前用户鉴权路由：GET /api/v1/runs/:runId/collaboration、team，POST/GET recovery-checks，POST operation-preflights（仅 PLAN_SCOPE），POST plans/:planRevision/execution-profile。协作快照采用有界缓存和主体／范围绑定游标；每页重新鉴权。现有 /events 以 eventSchema=collaboration.v1 协商额外变动帧，不改变旧业务事件序号或旧客户端严格结构。分页暂停自动替换快照，断线降级轮询；前端不负责赋予执行权限。
+
+完整多 Agent 启动使用 startA2ACollaboration／pnpm dev:a2a --adapter，依赖可信部署配置。缺模型、调度、工作区、MCP、用户身份等关键项时拒绝启动，不回退到普通助手后宣称 A2A。配置要求见 docs/DevMesh_A2A工作台展示与接入说明.md。
+
 ---
 
 ## 13. 执行恢复与交付
@@ -2144,6 +2164,13 @@ PROFILE_PREPARE 把配额 prepare 纳入唯一阶段；prepare 前最后核实�
 #### 13.2026-11-16 P4-04 发布事实清单离线准备
 
 2026-11-16：P4-04提前准备完成，变更2/2。新增project/release-manifest.mjs，输出git HEAD、包版本、schema版本、迁移／OpenAPI摘要、门槛与工作包状态、变更进度；不含可发布／已验收声明；--write生成证据清单。release-manifest测试2/2。正式P4-04与G1～G4不变。
+
+
+### 13. A2A 原任务恢复核对增量（2026-12-01）
+
+RecoveryCoordinator 持久领取检查，最多并发 2 项，租约 30 秒；查询失败按 2/4/8 秒有界退避。读取原派发、Inbox、Task、Runtime 和工具 query 事实，不创建新 Attempt，不发送第二次执行，也不重新进入模型循环。Runtime 查询设 10 秒截止；超时只记录暂无法核实，原状态不被推断为失败。
+
+读取原任务的权限与新动作执行权限分离。暂停或撤权后仍可按当前项目权限读取原事实，但不能新增写入；未知副作用仍阻止重做。结果查询分别说明提交、验证和接受，不能因一次核对完成而自动宣布交付。独立远端无可信 operation 映射时保留结果未知，不承诺标准协议即可自动恢复。
 
 ---
 
@@ -2589,6 +2616,16 @@ business_pending_writes 将 PREVIEW 和 RELEASE 的 DISPATCHED／UNKNOWN 写统�
 
 迁移58按既有对话、项目和附件 owner 建立默认空间，原对话归入对应默认空间；既有项目、Run、消息、操作均保留，不修改迁移55～57摘要。创建／修改／删除空间和迁移任务与原操作回执同事务；迁移审计单独保存，Run 来源随输入项目／迭代同事务登记。新草稿键 new:<spaceId>；原 new 草稿非冲突时迁入默认空间，未决旧请求保持旧 scope／原正文，原字节和上传标识不重写。文件增加可选空间归属，任务迁移后其本机引用跟随归属。空间命令使用独立 devmesh.workbench-spaces IndexedDB 日记，事务落盘后才 HTTP；刷新不自动 POST，原回执 lookup 后才明确继续。
 
+### 14. A2A 协作账本增量（2026-12-01）
+
+迁移 61 新增计划能力要求、代际能力目录、不可变选择快照、带租约的恢复检查、不可变预检审计、业务关系、追踪上下文、历史路由身份和按 Work 冻结配置。关系由源对象事务中的 SQL 触发器写入，历史只按真实 ID 回填；关系查询与追踪不驱动业务状态。协作独立 revision 和全局时钟随事务更新，通知只含失效提示；不伪造业务事件。
+
+单次协作图限制 10000 项／2 MiB，短期缓存总量 16 MiB、每主体每 Run 两份、5 分钟失效，分页每页重新鉴权。traceparent 为可选诊断关联，不作为授权或幂等依据。原生 OTLP/HTTP JSON 有界导出，异步工作保存关联并使用 span link；不转发任意 tracestate，不导出模型正文、凭据或工具参数。Collector 失效只降级诊断。
+
+基点迁移 60 SQL 实际摘要为 3813f4ab7693516caabf859d4c67087bfa03c2de2b11c10104789c885f8e9c02，与其 manifest 旧值不符；SQL 原文未改。manifest 修正，历史仅在旧摘要、版本／文件名、新摘要及已安装 DDL 完全匹配时兼容读取，不改历史行。其他摘要或 DDL 变化仍拒绝。升级前备份；仅回退兼容新 schema 的构建，不破坏性降级。
+
+只读维护入口 scripts/check-a2a-collaboration.mjs 从真实业务 ID 重建预期关系并比对索引，使用读事务快照，报告缺失／多余关系；没有新索引的旧库返回 LEGACY_INCOMPLETE。此工具不写入索引、不改业务状态、不创建或恢复授权。测试删除的关系由检查发现，协作源对象和原执行均未变化。
+
 ---
 
 ## 15. 验证与验收追踪
@@ -3014,5 +3051,11 @@ implement-workbench-space-management 的开发证据见 project/evidence/P1-08/w
 ### 15. 助手执行详情接入（2026-11-23）
 
 开发验证覆盖已完成助手任务五页签、单助手说明、文件与检查、受保护预览交互／下载、历史计划与执行轮次、未决模型步骤、跨会话权限、迟到响应、刷新／草稿保留及零额外POST；原专业任务五页签、候选、预览访问条件与撤权继续回归。实际英语任务仅读取原记录核对，不重新请求模型。
+
+### 15. A2A 四项能力开发验证增量（2026-12-01）
+
+局部 AC-01～AC-24 与既有产品／技术专项的逐项映射、真实执行结果和剩余项见 project/evidence/P1-03/a2a-collaboration-development/。新增验证包括 manifest v1/v2、同角色双端点真实 HTTP、确定性选人及准入回滚、原任务核对幂等、鉴权分页、伪造活动预检拒绝、真实文件审计／撤权／CAS、trace 异步关联与有界导出、60→61 迁移及已知旧摘要拒绝边界、真实 React 工作台四视图及 WebSocket 更新。
+
+本次核实的默认部署配置没有模型、A2A 或 Runner，当前 PATH 无可用的 Docker；本次真实 HTTP／SQLite／文件／浏览器验证不等同于真实模型研发和 Linux/gVisor 隔离验收。独立远端恢复、完整订单场景、生产灰度与独立技术评审继续列未完成。工作包状态和阶段门槛不随文档或局部测试自动通过。
 
 <!-- END: DevMesh V1.1 详细设计整合区 -->

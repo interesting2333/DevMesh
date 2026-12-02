@@ -4,11 +4,11 @@ import {createHash} from 'node:crypto';
 import {dirname,join} from 'node:path';
 import {z} from 'zod';
 import {opaqueKey} from '@devmesh/contracts';
-import {canonical,repoBinding,repoCommitArgs,repoFileReadArgs,repoWriteFileArgs,repoDeleteFileArgs,repoFileProof,managedSourcePath} from '@devmesh/storage-sqlite';
+import {StorageError,canonical,repoBinding,repoCommitArgs,repoFileReadArgs,repoWriteFileArgs,repoDeleteFileArgs,repoFileProof,managedSourcePath} from '@devmesh/storage-sqlite';
 import type {RepoFileOperation} from '@devmesh/storage-sqlite';
 import type {RepoGitOptions,RepoWorkspaceBinding,RepoWorkspaceAccess,RepoWorkspaceLease} from './repo-git.js';
 import {ToolError} from './protocol.js';
-import type {ToolDefinition} from './protocol.js';
+import type {ToolDefinition,ToolInspection} from './protocol.js';
 type Input=Parameters<ToolDefinition['execute']>[0];
 type Identity=z.output<typeof repoFileProof>['file'];
 export interface RepoFileContext {options:RepoGitOptions;binding(ref:string,permit:Input['permit']):Promise<RepoWorkspaceBinding>;safeRoot(b:RepoWorkspaceBinding,signal:AbortSignal):Promise<string>;git(root:string,args:string[],signal:AbortSignal):Promise<{out:Buffer}>;acquire(b:RepoWorkspaceBinding,input:Pick<Input,'operationId'|'permit'|'signal'>,toolName:string,purpose:RepoWorkspaceAccess['purpose']):Promise<RepoWorkspaceLease>}
@@ -82,6 +82,18 @@ export function repoFileTools(context:RepoFileContext):ToolDefinition[]{
    return result(await cleanup(operation,b,input.signal));
   }finally{await lease.release();}
  }
+ async function inspect(toolName:'repo.writeFile'|'repo.deleteFile',input:Input):Promise<ToolInspection>{
+  let facts:ToolInspection['targetFacts']=[];
+  try{const args=toolName==='repo.writeFile'?repoWriteFileArgs.parse(input.args):repoDeleteFileArgs.parse(input.args),b=await binding(args.workspaceRef,input.permit);await ownedRead(input,b);
+   const context=await options.storage.request('getOperationPreflightContext',{permit:input.permit,operationId:input.operationId,toolName});
+   if(!context.writeScope.some(scope=>args.path===scope||args.path.startsWith(scope+'/')))throw new ToolError('REPO_FILE_SCOPE_DENIED','not-sent');
+   try{const original=await options.storage.request('getRepoFileOperation',{permit:input.permit,operationId:input.operationId});if(original.toolName!==toolName||canonical(original.request.args)!==canonical(args))throw new ToolError('IDEMPOTENCY_KEY_REUSED','not-sent');return {decision:'ALLOW',reasonCodes:['ORIGINAL_OPERATION_QUERY'],targetFacts:[{resourceId:args.path,expectedHash:original.proof?.sha256??null}],policyVersion:'task-file.v1'};}catch(error){if(!(error&&typeof error==='object'&&'code' in error&&(error.code==='RESOURCE_NOT_FOUND'||error.code==='REPO_FILE_OPERATION_NOT_FOUND')))throw error;}
+   await options.storage.request('assertRepoWorkspaceSettled',{permit:input.permit,workspaceRef:b.workspaceRef});
+   const root=await safeRoot(b,input.signal);let parent=root;for(const part of args.path.split('/').slice(0,-1)){parent=join(parent,part);try{await identity(parent,true);}catch(error){if(missing(error))break;throw error;}}
+   const old=await read(join(root,args.path));facts=[{resourceId:args.path,expectedHash:old?.sha256??null}];if((old?.sha256??null)!==args.expectedSha256)throw new ToolError('MCP_FILE_CAS_CONFLICT','not-sent');
+   return {decision:'ALLOW',reasonCodes:['WRITE_SCOPE_MATCHED','TARGET_STATE_MATCHED'],targetFacts:facts,policyVersion:'task-file.v1'};
+  }catch(error){return {decision:'DENY',reasonCodes:[error instanceof ToolError||error instanceof StorageError?error.code:'PREFLIGHT_TARGET_UNAVAILABLE'],targetFacts:facts,policyVersion:'task-file.v1'};}
+ }
  async function execute(toolName:'repo.writeFile'|'repo.deleteFile',input:Input){
   const args=toolName==='repo.writeFile'?repoWriteFileArgs.parse(input.args):repoDeleteFileArgs.parse(input.args),b=await binding(args.workspaceRef,input.permit);
   let operation=await options.storage.request('beginRepoFileOperation',{permit:input.permit,operationId:input.operationId,toolName,args,binding:publicBinding(b)});
@@ -120,8 +132,8 @@ export function repoFileTools(context:RepoFileContext):ToolDefinition[]{
  return [
   {name:'repo.workspaceRead',description:'Read an actual bounded UTF-8 workspace file and its current SHA',schema:repoFileReadArgs,action:'read',effectClass:'READ',async execute(input){const a=repoFileReadArgs.parse(input.args),b=await binding(a.workspaceRef,input.permit);await ownedRead(input,b);const lease=await acquire(b,input,'repo.workspaceRead','read');try{await options.storage.request('assertRepoWorkspaceSettled',{permit:input.permit,workspaceRef:b.workspaceRef});const root=await safeRoot(b,input.signal),file=await read((await target(root,a.path)).path);if(!file)deny('MCP_FILE_NOT_FOUND');let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(file.bytes);}catch{deny('MCP_BINARY_FILE_UNSUPPORTED');}if(a.offset>text.length)deny('MCP_FILE_OFFSET_INVALID');const end=Math.min(text.length,a.offset+a.length);return {path:a.path,sha256:file.sha256,byteSize:file.bytes.length,offset:a.offset,nextOffset:end<text.length?end:null,text:text.slice(a.offset,end)};}finally{await lease.release();}}},
   {name:'repo.snapshot',description:'Hash actual tracked and nonignored source bytes under a workspace fence',schema:workspaceArgs,action:'read',effectClass:'READ',async execute(input){const b=await binding(String(input.args.workspaceRef),input.permit);await ownedRead(input,b);const lease=await acquire(b,input,'repo.snapshot','read');try{await options.storage.request('assertRepoWorkspaceSettled',{permit:input.permit,workspaceRef:b.workspaceRef});const root=await safeRoot(b,input.signal),paths=[...new Set(new TextDecoder('utf-8',{fatal:true}).decode((await git(root,['ls-files','--cached','--others','--exclude-standard','-z','--'],input.signal)).out).split('\0').filter(Boolean))].sort();if(paths.length>2000||new Set(paths.map(p=>p.toLowerCase())).size!==paths.length)deny('MCP_FILE_SNAPSHOT_TOO_LARGE');const files=[];let byteSize=0;for(const path of paths){const file=await read((await target(root,path)).path);if(!file)continue;byteSize+=file.bytes.length;if(byteSize>8*1024*1024)deny('MCP_FILE_SNAPSHOT_TOO_LARGE');files.push({path,mode:file.mode,sha256:file.sha256,byteSize:file.bytes.length});}const manifest={schemaVersion:'devmesh.workspace-source.v1',workspaceRef:b.workspaceRef,baseCommit:b.baseCommit,files,byteSize};const serialized=canonical(manifest);if(Buffer.byteLength(serialized)>192*1024)deny('MCP_FILE_SNAPSHOT_TOO_LARGE');return {...manifest,sha256:hash(serialized)};}finally{await lease.release();}}},
-  {name:'repo.writeFile',description:'Compare previous SHA or absence, then atomically write approved UTF-8 bytes with durable original proof',schema:repoWriteFileArgs,action:'write',effectClass:'IDEMPOTENT_WRITE',execute:input=>execute('repo.writeFile',input)},
-  {name:'repo.deleteFile',description:'Compare the previous SHA then retain the exact original file outside the mounted source tree',schema:repoDeleteFileArgs,action:'write',effectClass:'IDEMPOTENT_WRITE',execute:input=>execute('repo.deleteFile',input)},
+  {name:'repo.writeFile',description:'Compare previous SHA or absence, then atomically write approved UTF-8 bytes with durable original proof',schema:repoWriteFileArgs,action:'write',effectClass:'IDEMPOTENT_WRITE',inspect:input=>inspect('repo.writeFile',input),execute:input=>execute('repo.writeFile',input)},
+  {name:'repo.deleteFile',description:'Compare the previous SHA then retain the exact original file outside the mounted source tree',schema:repoDeleteFileArgs,action:'write',effectClass:'IDEMPOTENT_WRITE',inspect:input=>inspect('repo.deleteFile',input),execute:input=>execute('repo.deleteFile',input)},
   {name:'repo.fileByOperation',description:'Query original file mutation evidence without repeating a write or delete',schema:z.strictObject({operationId:opaqueKey}),action:'read',effectClass:'READ',async execute(input){const operation=await options.storage.request('getRepoFileOperation',{permit:input.permit,operationId:String(input.args.operationId)});return reconcile(operation,await binding(operation.request.binding.workspaceRef,input.permit),input);}},
  ];
 }

@@ -3,7 +3,7 @@ import type {Duplex} from 'node:stream';
 import {z} from 'zod';
 import {WebSocketServer,WebSocket} from 'ws';
 import {StorageError} from '@devmesh/storage-sqlite';
-import {workbenchEventSubscription,workbenchEventFrame,domainEvent,modelProgressFrame} from '@devmesh/contracts';
+import {workbenchEventSubscription,workbenchEventFrame,domainEvent,modelProgressFrame,collaborationChangeFrame} from '@devmesh/contracts';
 import type {WorkbenchEventSubscription,WorkbenchEventFrame,ModelProgressFrame} from '@devmesh/contracts';
 import type {LocalContentStore} from '@devmesh/blob-store';
 import type {createInputAuthenticator} from './input-auth.js';
@@ -19,7 +19,7 @@ export type WorkbenchEventLimits=z.input<typeof limitsSchema>;
 type Authenticator=ReturnType<typeof createInputAuthenticator>;
 type ResyncReason=Extract<WorkbenchEventFrame,{kind:'resync-required'}>['reason'];
 const decimal=z.string().regex(/^(0|[1-9][0-9]{0,15})$/).transform(Number).pipe(z.number().int().safe().nonnegative());
-const querySchema=z.strictObject({principalId:z.string(),projectId:z.string(),runId:z.string(),afterSeq:decimal});
+const querySchema=z.strictObject({principalId:z.string(),projectId:z.string(),runId:z.string(),afterSeq:decimal,eventSchema:z.literal('collaboration.v1').optional()});
 const windowSchema=z.strictObject({events:z.array(domainEvent).max(200),nextCursor:z.number().int().safe().nonnegative(),headSeq:z.number().int().safe().nonnegative(),retainedFromSeq:z.number().int().safe().positive()});
 
 export function createWorkbenchEventServer(content:LocalContentStore,auth:Authenticator,input:WorkbenchEventLimits={}){
@@ -33,7 +33,8 @@ export function createWorkbenchEventServer(content:LocalContentStore,auth:Authen
   if(signal.aborted)return Promise.reject(signal.reason);
   return new Promise((resolve,reject)=>{const abort=()=>reject(signal.reason);signal.addEventListener('abort',abort,{once:true});promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));});
  }
- function connected(socket:WebSocket,request:IncomingMessage,scope:WorkbenchEventSubscription){
+ function connected(socket:WebSocket,request:IncomingMessage,scope:WorkbenchEventSubscription,collaboration=false){
+  let collaborationRevision=-1;
   let cursor=scope.afterSeq,wakeups=0,dirty=true,pumping=false,initialized=false,closed=false,caughtUp=false,initialCount=0,awaitingPong=false;
   const controller=new AbortController(),context={schemaVersion:1 as const,projectId:scope.projectId,runId:scope.runId},finished=Promise.withResolvers<void>();
   let active:Promise<void>|undefined,timer:ReturnType<typeof setInterval>|undefined,unsubscribe=()=>{},unsubscribeProgress=()=>{},progressBytes=0;
@@ -51,9 +52,9 @@ export function createWorkbenchEventServer(content:LocalContentStore,auth:Authen
    await auth.authenticate(request,{upgrade:true,expectedPrincipalId:scope.principalId,signal:controller.signal});
    await abortable(content.storage.request('checkInputAccess',{principalId:scope.principalId,runId:scope.runId}).then(access=>{if(access.projectId!==scope.projectId)throw new StorageError('RESOURCE_NOT_FOUND',404,'Run is not visible');}),controller.signal);
   }
-  function send(frame:WorkbenchEventFrame):Promise<void>{
+  function send(frame:WorkbenchEventFrame|z.output<typeof collaborationChangeFrame>):Promise<void>{
    if(closed||socket.readyState!==WebSocket.OPEN)return Promise.reject(new Error('Event socket is not open'));
-   const text=JSON.stringify(workbenchEventFrame.parse(frame));
+   const text=JSON.stringify(frame.kind==='collaboration-changed'?collaborationChangeFrame.parse(frame):workbenchEventFrame.parse(frame));
    if(progressBytes+socket.bufferedAmount+Buffer.byteLength(text)>limits.maximumOutboundBytes){resync('SLOW_CLIENT');return Promise.reject(new Error('Event send budget exceeded'));}
    return new Promise((resolve,reject)=>{
     let settled=false;const complete=(error?:Error)=>{if(settled)return;settled=true;clearTimeout(timeout);controller.signal.removeEventListener('abort',abort);if(error)reject(error);else resolve();};
@@ -81,6 +82,7 @@ export function createWorkbenchEventServer(content:LocalContentStore,auth:Authen
      if(cursor!==page.nextCursor){resync('RETAINED_GAP');return;}
      if(cursor<page.headSeq){dirty=true;continue;}
      caughtUp=true;await send({...context,kind:'caught-up',throughSeq:cursor});
+     if(collaboration){const latest=await abortable(content.storage.request('getCollaborationRevision',{principalId:scope.principalId,runId:scope.runId}),controller.signal);await authorize();if(closed)return;if(latest.revision!==collaborationRevision){await send({...context,kind:'collaboration-changed',revision:latest.revision});collaborationRevision=latest.revision;}}
      const batch=progressQueue.splice(0,16);
      for(const frame of batch){progressBytes-=Buffer.byteLength(JSON.stringify(frame));await authorize();if(closed)return;await send(frame);}
      if(progressQueue.length)dirty=true;
@@ -119,13 +121,13 @@ export function createWorkbenchEventServer(content:LocalContentStore,auth:Authen
    if(request.method!=='GET'||head.length>16384||!request.url?.startsWith('/')||request.url.startsWith('//')||request.url.length>2048)throw new StorageError('SCHEMA_INVALID',422,'Invalid event upgrade');
    const url=new URL(request.url??'','http://127.0.0.1');if(url.pathname!=='/events')throw new StorageError('RESOURCE_NOT_FOUND',404,'Upgrade route not found');
    const pairs=[...url.searchParams];if(new Set(pairs.map(([key])=>key)).size!==pairs.length)throw new StorageError('SCHEMA_INVALID',422,'Repeated subscription parameter');
-   const q=querySchema.parse(Object.fromEntries(pairs)),scope=workbenchEventSubscription.parse({...q,schemaVersion:1});
+   const {eventSchema,...q}=querySchema.parse(Object.fromEntries(pairs)),scope=workbenchEventSubscription.parse({...q,schemaVersion:1});
    if(request.headers['sec-websocket-protocol']!==undefined)throw new StorageError('SCHEMA_INVALID',422,'Unexpected WebSocket subprotocol');
    await auth.authenticate(request,{upgrade:true,expectedPrincipalId:scope.principalId,signal:controller.signal});
    const access=await abortable(content.storage.request('checkInputAccess',{principalId:scope.principalId,runId:scope.runId}),controller.signal);
    if(access.projectId!==scope.projectId)throw new StorageError('RESOURCE_NOT_FOUND',404,'Run is not visible');
    if(!accepting||controller.signal.aborted||clients.size>=limits.maximumConnections){refuse(socket,503);return;}
-   wss.handleUpgrade(request,socket,head,ws=>connected(ws,request,scope));
+   wss.handleUpgrade(request,socket,head,ws=>connected(ws,request,scope,eventSchema==='collaboration.v1'));
   }catch(error){refuse(socket,error instanceof StorageError?error.status:422);}})();
   pending.set(work,controller);void work.finally(()=>pending.delete(work));
  };

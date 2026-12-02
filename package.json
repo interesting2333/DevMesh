@@ -49,7 +49,8 @@
     "test:release-continuation": "node --test --test-concurrency=1 tests/release-continuation.test.mjs",
     "test:review-browser": "node --test --test-concurrency=1 --test-reporter=tap tests/browser/review-entry.test.mjs",
     "test:assistant": "node --test --test-concurrency=1 tests/assistant-config.test.mjs tests/assistant-project-execution.test.mjs tests/assistant-execution-details.test.mjs tests/storage-assistant-upgrade.test.mjs",
-    "test:generated": "node --test --test-concurrency=1 tests/generated-site.test.mjs tests/storage-generation-upgrade.test.mjs"
+    "test:generated": "node --test --test-concurrency=1 tests/generated-site.test.mjs tests/storage-generation-upgrade.test.mjs",
+    "dev:a2a": "node scripts/dev-a2a-collaboration.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "workspace:*",

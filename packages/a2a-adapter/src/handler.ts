@@ -4,6 +4,7 @@ import type { Message, SendMessageRequest, GetTaskRequest, CancelTaskRequest, Li
 import type { A2ARequestHandler, TaskStore, ServerCallContext } from '@a2a-js/sdk/server';
 import { JsonRpcRequestMalformedError, JsonRpcTaskNotFoundError, JsonRpcTaskNotCancelableError, JsonRpcPushNotificationNotSupportedError, JsonRpcUnsupportedOperationError } from '@a2a-js/sdk/errors';
 import { parseContract, workDelegation, preparationDelegation } from '@devmesh/contracts';
+import {currentTraceContext} from '@devmesh/storage-sqlite';
 import { StorageError } from '@devmesh/storage-sqlite';
 import type { SqliteStorage, EndpointConfig } from '@devmesh/storage-sqlite';
 import type { AgentRegistry } from './registry.js';
@@ -52,7 +53,7 @@ export class DurableRequestHandler implements A2ARequestHandler {
      const r=await this.storage.request('acceptPreparationTask',{callerId:id,endpointId:this.endpoint.endpointId,endpointRevision:this.endpoint.revision,delegation,message:MessageJson(m),registryGenerationId:version.generationId,projectionRevision:version.projectionRevision});return Task.fromJSON(r.snapshot);
     }
     const d=parseContract(workDelegation,payload);
-   const r=await this.storage.request('acceptA2AWork',{callerId:id,endpointId:this.endpoint.endpointId,endpointRevision:this.endpoint.revision,delegation:d,message:MessageJson(m),...this.registry.version});return Task.fromJSON(r.snapshot);
+   const r=await this.storage.request('acceptA2AWork',{callerId:id,endpointId:this.endpoint.endpointId,endpointRevision:this.endpoint.revision,delegation:d,message:MessageJson(m),...(currentTraceContext()?{traceContext:{traceparent:currentTraceContext()!.traceparent}}:{}),...this.registry.version});return Task.fromJSON(r.snapshot);
   }catch(error){if(error instanceof StorageError)protocolError(error);throw new JsonRpcRequestMalformedError({message:error instanceof Error?error.message:'Invalid work payload'});}
  }
  async getTask(params:GetTaskRequest,context:ServerCallContext):Promise<Task>{try{const t=await this.tasks.load(params.id,context);if(!t)throw new JsonRpcTaskNotFoundError();if(params.historyLength!==undefined){if(!Number.isInteger(params.historyLength)||params.historyLength<0)throw new JsonRpcRequestMalformedError();t.history=params.historyLength===0?[]:t.history.slice(-params.historyLength);}return t;}catch(error){protocolError(error);}}

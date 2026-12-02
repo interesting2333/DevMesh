@@ -1,3 +1,4 @@
+import {a2aStyles} from './a2a-styles.js';
 /** Shared, local-only presentation for the protected workbench. */
 export const workbenchStyles = `
 :root{
@@ -406,4 +407,5 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .conversation-shell .assistant-history-meta{display:block;color:var(--text-soft);font-size:11px;margin-top:4px}
 .conversation-shell .assistant-detail-file>button{display:block;margin-top:8px}
 .conversation-shell .assistant-detail-file{padding:12px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.conversation-shell .assistant-detail-file strong{font-size:13px}.conversation-shell .assistant-detail-file p{margin:6px 0 10px}.conversation-shell .assistant-detail-check{padding:10px 0;border-bottom:1px solid var(--border)}.conversation-shell .assistant-detail-check summary{cursor:pointer;font-size:13px;overflow-wrap:anywhere}.conversation-shell .assistant-detail-check pre{max-width:100%;max-height:320px;overflow:auto;white-space:pre;font-size:12px;line-height:1.6;padding:10px;background:var(--bg)}
+${a2aStyles}
 `;

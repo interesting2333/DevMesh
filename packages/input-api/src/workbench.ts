@@ -1,3 +1,4 @@
+import {mountCollaborationRoutes} from './collaboration.js';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
@@ -11,8 +12,9 @@ import {workbenchPage} from './workbench-page.js';
 import {mountWorkbenchDeliveryRoutes} from './workbench-delivery.js';
 type Route=(handler:(request:Request,response:Response,identity:Identity)=>Promise<void>)=>RequestHandler;
 const query=z.strictObject({projectId:ids.project.optional(),runId:ids.run.optional(),conversationId:opaqueKey.optional(),spaceId:opaqueKey.optional(),legacy:z.literal('1').optional()}).refine(v=>!v.runId||!!v.projectId,'Run requires project');
-export function mountWorkbenchRoutes(router:Router,content:LocalContentStore,route:Route,conversationEnabled=false,conversationAdmission=true){
+export function mountWorkbenchRoutes(router:Router,content:LocalContentStore,route:Route,conversationEnabled=false,conversationAdmission=true,diagnostics?:(()=>{state:'ready'|'degraded'|'disabled';droppedSpans:number})){
  mountWorkbenchDeliveryRoutes(router,content,route);
+ mountCollaborationRoutes(router,content,route,diagnostics);
  router.get('/runs/:runId/sources',route(async(request,response,identity)=>{
   const runId=parseContract(ids.run,request.params.runId),q=parseContract(z.strictObject({ref:z.string().min(1).max(4096)}),request.query);
   let decoded:unknown;try{decoded=JSON.parse(q.ref);}catch{throw new StorageError('SCHEMA_INVALID',422,'Source reference must be JSON');}

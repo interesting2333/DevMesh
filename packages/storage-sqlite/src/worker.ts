@@ -33,7 +33,7 @@ try {
   const installedVersion = applyMigrations(db, migrations, options.storeId, options.layoutVersion, target);
   if (db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) throw new StorageError('DATABASE_INTEGRITY_FAILURE', 500, 'Database integrity check failed');
   const domain = createDomain(db);
-  const lastEvent=()=>String(db!.prepare('SELECT event_id FROM events ORDER BY rowid DESC LIMIT 1').get()?.event_id??'');
+  const lastEvent=()=>String(db!.prepare('SELECT event_id FROM events ORDER BY rowid DESC LIMIT 1').get()?.event_id??'')+':'+String(db!.prepare('SELECT revision FROM collaboration_clock WHERE singleton_id=1').get()?.revision??0);
   let notifiedEvent=installedVersion===migrations.length?lastEvent():null;
   port.on('message', (message: { id: number; method: string; payload: unknown }) => {
     try {

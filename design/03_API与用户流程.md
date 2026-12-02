@@ -659,3 +659,11 @@ inputApi.conversationAdmission=false关闭新对话及新消息准入，并令�
 GET /api/v1/conversations/{id}/execution-details?sessionId=... 在会话ACL下读取最近20次助手摘要与选中轮次；默认选当前输入版本的执行，无当前版本时明确标记历史。投影目标／回复、文件／差异／检查及最近至多200项持久执行事实，并保留总量。仅暴露工具名称、相对路径、状态、时间和检查退出码等显示字段，不返回模型请求、原始工具参数、工作区本机路径。五页签按助手或专业Run来源显示；异步读取按主体／会话／输入／选中轮次隔离。无新迁移，不生成合成Run或协作角色，不产生执行副作用。
 
 助手历史列表在详情顶部按需展开。摘要按输入版本对应已提交的用户消息，并附执行开始时间。读取接口提供当前需求以及最近已保存的成果和 HTML 预览所对应的执行身份。即使接口为兼容调用方回传上次执行，前端的默认范围仍锚定当前输入。选中历史后按同一执行身份读取五个页签及精确版本的成果文件。
+
+## A2A 协作工作台增量（2026-12-01）
+
+主对话、原工作台和执行详情直接显示真实 A2A 摘要，展开为专家分工、协作过程、安全检查、恢复核对。普通助手／未派发／默认绑定／池选择分开显示；范围预检不计入实际安全拦截。按 Work 筛选、原 Task／Attempt／Trace ID 与提交依据可见，核对按钮仅创建原任务查询。
+
+新增当前用户鉴权路由：GET /api/v1/runs/:runId/collaboration、team，POST/GET recovery-checks，POST operation-preflights（仅 PLAN_SCOPE），POST plans/:planRevision/execution-profile。协作快照采用有界缓存和主体／范围绑定游标；每页重新鉴权。现有 /events 以 eventSchema=collaboration.v1 协商额外变动帧，不改变旧业务事件序号或旧客户端严格结构。分页暂停自动替换快照，断线降级轮询；前端不负责赋予执行权限。
+
+完整多 Agent 启动使用 startA2ACollaboration／pnpm dev:a2a --adapter，依赖可信部署配置。缺模型、调度、工作区、MCP、用户身份等关键项时拒绝启动，不回退到普通助手后宣称 A2A。配置要求见 docs/DevMesh_A2A工作台展示与接入说明.md。

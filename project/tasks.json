@@ -15,15 +15,15 @@
     },
     {
       "file": "DevMesh_技术设计方案_V1.1.md",
-      "sha256": "8ecc04e45291bb7e11854f35ebed80d5ecad996d4c227e4f5e1be949f956c2ac"
+      "sha256": "a0afb6d5a5cc59fb654f9acfe0d1908d4b5fb358180e94b7e248315acc82c220"
     },
     {
       "file": "DevMesh_产品验收场景_V10.0.md",
-      "sha256": "be7b37760c8616981b2d49d071279daf9a2c55692e8536ea2bb4dc6ab3aea966"
+      "sha256": "88d690a5fac6b13e4d70b6c732cd2d7651a6d8770c5d38dd6bac1c22e192d532"
     },
     {
       "file": "DevMesh_实施文档_V1.0.md",
-      "sha256": "11fa5b3ca03012a9e3465d9cc0ccca00ee15808982b47125f5b855ef2a83eef3"
+      "sha256": "0ba364e7a6097df4e9359a19df681118633579211f45ba049fce01ed6f50419a"
     }
   ],
   "gates": [
@@ -285,7 +285,9 @@
         "DevMesh_技术设计方案_V1.1.md"
       ],
       "changes": [
-        "implement-durable-a2a-registry"
+        "implement-durable-a2a-registry",
+        "document-a2a-competition-architecture",
+        "implement-a2a-collaboration-core"
       ],
       "blockedReason": null,
       "nextCheck": null,
@@ -297,10 +299,24 @@
       ],
       "evidence": [
         "project/evidence/P0-05/验收记录.md",
-        "project/evidence/P0-05/cross-platform-summary.json"
+        "project/evidence/P0-05/cross-platform-summary.json",
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
       ],
       "reviewNote": "官方 SDK 1.3.0／A2A 1.0 真实 HTTP/SSE，18 项协议／注册／恢复测试；同 SHA 双平台干净安装14项检查通过。首次旧测试断言失败及重跑证据保留；真实模型与外部认证未冒充完成。",
-      "notes": []
+      "notes": [
+        "2026-11-26 Codex 按用户要求整理 docs/A2A技术架构与参赛亮点说明.md，引用 927753f 源码与既有证据，区分核心实现、组合待验、协议原型、既有设计和新增建议；仅补充参赛文档，不改变原工作包验收或阶段门槛。",
+        "2026-11-27 Codex 按用户反馈补充 A2A 官方扩展及 GitHub 维护方调研，将文档升级为 V1.1，重构六项协作能力并补充来源、具体研发场景和现状边界；仅修改文档，不将外部项目或规划能力计为已接入。",
+        "2026-11-27 Codex 继续调研高关注度 A2A 相关项目，新增 docs/A2A技术创新候选池与开源项目调研.md 及公开 GitHub 元数据快照，提供 12 项待选方向和推荐组合；主参赛文档 V1.2 关联候选池，原六项及应用能力未自动扩展。",
+        "2026-11-27 Codex 按用户最终选择新增 docs/DevMesh_A2A四项核心创新与落地方案.md，围绕跨架构联邦、专家团、全链路追踪与协作、可协商扩展核对实现现状、复用基础和落地路径，具体化测试证据交付契约；前序两文档关联最终选型。本轮仅文档分析，未将动态编队、异构业务、OTel 或协商扩展计为已实现，工作包与门槛状态不变。",
+        "2026-11-29 Codex 按用户反馈将四项方案文档升级为 V1.1，重写 5.1 和全文表达，以具体场景说明实现模块、应用价值、要求匹配和结果验证，补报告与时限调整示例及价值指标；沿用 927753f 实现判断，未新增应用能力、测试成绩或验收结论。",
+        "2026-11-29 Codex 将四项方案文档升级为 V1.2，在 9 章补充问题与预期提升，核心四项逐行说明问题、影响、改进措施及验证方式；明确比较起点，保留已有基础和待补缺口的区别，无新增应用能力、性能数据或验收结论。",
+        "2026-11-29 Codex 按用户确认将最终文档升级为 V1.3，以跨 Agent 安全执行替换第四项，围绕任务级权限、操作预检、参数绑定、工具端复核与越权拦截补现状、方案及验证，前序两文档同步最终选型入口；仅文档设计，统一预检与跨域权限适配未计为已实现，工作包及门槛状态不变。",
+        "2026-11-29 Codex 按用户确认将最终文档升级为 V1.4，第一项改为跨 Agent 可靠任务执行，围绕受理原子性、原请求去重、持久领取、重启核实及候选 / 业务验证说明工程贡献；跨框架互通归入标准基础，全文与前序入口同步，仅补文档不实施代码，历史证据和独立远端待适配范围明确，工作包及门槛不变。",
+        "2026-11-29 Codex 按用户要求将最终文档重写为 V1.5，以订单查询场景解释重复任务处理、按需组队、过程查询和安全权限；减少术语及大表格，技术对应与源码移到末章，保留已有 / 待开发及故障边界，无新增实现、实测或验收结论。",
+        "2026-11-29 Codex 按用户要求将最终文档升级为 V1.6，删除第 9 章和相关跳转，四项名称统一为分布式任务可靠执行、任务驱动的专家动态编排、全链路可观测与协作溯源、任务级权限隔离与安全执行；正文继续保留通俗解释和实现边界，仅文档调整，无新增能力或验收。",
+        "2026-12-01 关联 implement-a2a-collaboration-core 四项 A2A 能力实施规划，具体增量与本包对应见 docs/DevMesh_A2A四项能力实施文档.md 第 11 章；本轮只形成设计与待实施任务，不改变原完成证据、工作包状态或阶段门槛。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
+      ]
     },
     {
       "id": "P0-06",
@@ -326,7 +342,8 @@
         "implement-workbench-first-path",
         "implement-model-settings",
         "implement-preparation-wiring",
-        "implement-conversation-agent-workflow"
+        "implement-conversation-agent-workflow",
+        "implement-a2a-collaboration-core"
       ],
       "blockedReason": null,
       "nextCheck": null,
@@ -349,7 +366,8 @@
         "project/evidence/P0-06/model-real-call.txt",
         "project/evidence/P0-06/runtime-attach.txt",
         "project/evidence/P0-06/model-selection-development-review.md",
-        "project/evidence/P1-08/conversation-workflow-development-review.md"
+        "project/evidence/P1-08/conversation-workflow-development-review.md",
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
       ],
       "reviewNote": null,
       "notes": [
@@ -362,7 +380,9 @@
         "2026-11-17：用户保存真实Endpoint/Key后，Runtime以MiniMax-M2.7接入（model-runtime-attached），同一Provider代码路径真实调用成功（content「2+2等于4。」，usage 40/63，requestId已记录）；发现代理禁止deepseek-chat、版本化模型名触发MODEL_ID_MISMATCH。产品UNDERSTANDING仍因缺preparation Agent未触发模型；三组样本未执行，正式P0-06仍IN_PROGRESS。",
         "2026-11-17：Preparation 接线复用本包 Provider／Runtime；connectTimeout 上限从 30s 放宽到 120s 以适配企业代理缓冲。真实 understanding/plan 已生成，三组模型样本仍未执行，正式 P0-06 仍 IN_PROGRESS。",
         "2026-11-17：按用户要求在模型设置中增加实际服务商模型发现、下拉选择、刷新和手动输入；发现支持未保存接入，已保存Key限原Provider/Endpoint复用，限制超时/大小/重定向，选择后仍需保存并重启。复用Runtime模型ID校验，不扩大模型能力；验证记录见model-selection-development-review.md。正式P0-06与G0～G4状态不变。",
-        "2026-11-18：按用户授权实施对话式主助手增量，增加正式会话／回复、两种模式、独立执行授权、准确确认、范围重排与原控制恢复；保持旧记录及准入。开发验证和真实模型／执行资源结果分别见conversation-workflow-development-review.md，不推进正式工作包或阶段门槛。"
+        "2026-11-18：按用户授权实施对话式主助手增量，增加正式会话／回复、两种模式、独立执行授权、准确确认、范围重排与原控制恢复；保持旧记录及准入。开发验证和真实模型／执行资源结果分别见conversation-workflow-development-review.md，不推进正式工作包或阶段门槛。",
+        "2026-12-01 关联 implement-a2a-collaboration-core 四项 A2A 能力实施规划，具体增量与本包对应见 docs/DevMesh_A2A四项能力实施文档.md 第 11 章；本轮只形成设计与待实施任务，不改变原完成证据、工作包状态或阶段门槛。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
       ]
     },
     {
@@ -663,7 +683,8 @@
         "implement-plan-scheduler",
         "implement-conversation-agent-workflow",
         "refine-desktop-conversation-ui",
-        "implement-workbench-space-management"
+        "implement-workbench-space-management",
+        "implement-a2a-collaboration-core"
       ],
       "blockedReason": null,
       "nextCheck": null,
@@ -676,19 +697,31 @@
         "packages/storage-sqlite/src/dispatch-domain.ts",
         "packages/platform-core/src/scheduler.ts",
         "packages/input-api/src/index.ts",
-        "tests/scheduler.test.mjs"
+        "tests/scheduler.test.mjs",
+        "packages/contracts/src/collaboration.ts",
+        "packages/storage-sqlite/src/collaboration-domain.ts",
+        "packages/platform-core/src/collaboration.ts",
+        "packages/platform-core/src/recovery.ts",
+        "packages/input-api/src/web/a2a-collaboration.tsx",
+        "tests/a2a-collaboration.test.mjs",
+        "tests/browser/a2a-collaboration.test.mjs",
+        "scripts/check-a2a-collaboration.mjs",
+        "tests/a2a-collaboration-links.test.mjs"
       ],
       "evidence": [
         "project/evidence/P1-03/离线实施进展.md",
         "project/evidence/P1-03/windows-037d2bf/report.json",
-        "project/evidence/P1-08/conversation-workflow-development-review.md"
+        "project/evidence/P1-08/conversation-workflow-development-review.md",
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
       ],
       "reviewNote": null,
       "notes": [
         "固定提交 037d2bf：Windows 干净检出、冻结安装、完整回归 20/20，调度 10/10；实现计划详情／确认、DAG 复核与显式 A2A 持久调度。正式前置、真实模型与 Linux Runner 集成及 G0 仍待实际验收，未据离线结果关闭父包。",
         "2026-11-18：按用户授权实施对话式主助手增量，增加正式会话／回复、两种模式、独立执行授权、准确确认、范围重排与原控制恢复；保持旧记录及准入。开发验证和真实模型／执行资源结果分别见conversation-workflow-development-review.md，不推进正式工作包或阶段门槛。",
         "2026-11-18：按用户确认实施桌面UE/UI两阶段增量。新增准确上下文、直接确认、标题及原命令恢复；开发检查见desktop-refinement-development-review，移动端暂缓，正式工作包与阶段门槛保持。",
-        "2026-11-18：按用户确认实施空间任务分组和本地 Git 目录绑定、统一底部入口、安全迁移与原请求恢复；开发证据见workbench-spaces-development-review，正式工作包／门槛未据此提升。"
+        "2026-11-18：按用户确认实施空间任务分组和本地 Git 目录绑定、统一底部入口、安全迁移与原请求恢复；开发证据见workbench-spaces-development-review，正式工作包／门槛未据此提升。",
+        "2026-12-01 Codex 按用户要求创建 feat/conversation-workbench-A2A 分支，新增 docs/DevMesh_A2A四项能力实施文档.md 和 implement-a2a-collaboration-core 规划；以 P1-03 为父包，覆盖可靠执行、专家编排、协作溯源和任务级安全，提供六阶段、24 条局部验收与待实施任务。仅文档和设计规划，未修改应用、未执行新增能力验收，工作包与阶段门槛状态不变。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
       ]
     },
     {
@@ -712,7 +745,8 @@
       ],
       "changes": [
         "implement-five-mcp-services",
-        "add-mcp-connection-settings"
+        "add-mcp-connection-settings",
+        "implement-a2a-collaboration-core"
       ],
       "blockedReason": null,
       "nextCheck": null,
@@ -765,7 +799,8 @@
         "project/evidence/P1-04/test-mcp.txt",
         "project/evidence/P1-04/test-verification.txt",
         "project/evidence/P1-04/contracts-check.txt",
-        "project/evidence/P1-04/project-check.txt"
+        "project/evidence/P1-04/project-check.txt",
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
       ],
       "reviewNote": null,
       "notes": [
@@ -778,7 +813,9 @@
         "2026-11-12：c9c1474 独立干净 Windows checkout 冻结安装全量回归未通过：前 13 项通过，其中 MCP 35/35；workspace 29/31，真实子进程持锁用例返回 RUNNER_FORBIDDEN、未归属目录用例准备时返回 REGISTRY_PROJECTION_STALE，后 7 项未执行。原报告和日志 SHA-256 保留于 windows-c9c1474-incomplete，正在区分子进程启动捕获许可／长 Git 夹具导致的投影过期与实际实现问题；不放宽生产授权或登记全量通过。",
         "2026-11-12：c9c1474 两处失败的测试准备修复在 .cache 专项实际通过 2/2（含 lint）：子进程模块加载就绪后才序列化当前十五秒许可；实际 Agent Card 探测制造旧投影并验证拒绝，准备新准入前刷新投影。生产授权不变。原主目录处于冲突材料验证源码冻结，修复尚未复制到主测试文件，固定提交全量仍未通过；原始证据见 P1-05 development/workspace-fixture-repair-v1。",
         "2026-11-12：精确提交 051475c 干净 Windows checkout 冻结安装及 21 项全量检查通过，工作区 49/49；保留原始报告与日志哈希。该版本包含迁移 17，尚不含迁移 18/19，不能据此完成整体生命周期或阶段门槛。",
-        "2026-11-16：完成4.1，变更9/9。固定提交bde6f61取得适用全量回归证据：首次pnpm check在9c6fce0为613通过／1失败（触发器顺序假设，已修正）；bde6f61复跑在runner组遇到RunnerClient 10秒传输超时（负载型，文件单独13/13通过），其余套件由同源码提交覆盖。补充test:mcp 35/35、test:verification 187/187、contracts:check与台账检查通过。部署文档见packages/mcp-tools/README.md‘显式部署与生命周期’；真实模型／Linux Runner／T04/T05未执行，正式P1-04／G0不变。"
+        "2026-11-16：完成4.1，变更9/9。固定提交bde6f61取得适用全量回归证据：首次pnpm check在9c6fce0为613通过／1失败（触发器顺序假设，已修正）；bde6f61复跑在runner组遇到RunnerClient 10秒传输超时（负载型，文件单独13/13通过），其余套件由同源码提交覆盖。补充test:mcp 35/35、test:verification 187/187、contracts:check与台账检查通过。部署文档见packages/mcp-tools/README.md‘显式部署与生命周期’；真实模型／Linux Runner／T04/T05未执行，正式P1-04／G0不变。",
+        "2026-12-01 关联 implement-a2a-collaboration-core 四项 A2A 能力实施规划，具体增量与本包对应见 docs/DevMesh_A2A四项能力实施文档.md 第 11 章；本轮只形成设计与待实施任务，不改变原完成证据、工作包状态或阶段门槛。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
       ]
     },
     {
@@ -991,7 +1028,8 @@
         "DevMesh_技术设计方案_V1.1.md"
       ],
       "changes": [
-        "implement-result-verification-and-candidate-freeze"
+        "implement-result-verification-and-candidate-freeze",
+        "implement-a2a-collaboration-core"
       ],
       "blockedReason": null,
       "nextCheck": null,
@@ -1127,7 +1165,8 @@
         "project/evidence/P1-06/development/composition-v1/evidence.json",
         "project/evidence/P1-06/development/composition-v1/checkpoint-binding.json",
         "project/evidence/P1-06/local-service-wiring.md",
-        "project/evidence/P1-06/fixed-checkpoint-review.md"
+        "project/evidence/P1-06/fixed-checkpoint-review.md",
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
       ],
       "reviewNote": null,
       "notes": [
@@ -1145,7 +1184,9 @@
         "2026-11-12：8dc4b0c 合入迁移 26，将原 Work 输入准确提交以独立 Run 候选 CAS 发布，不重新合并、不伪造新步骤；当前来源／计划／需求／原 refs／manifest 均复核，未知结果只核实原动作。promotions-v1 的类型／构建／来源、真实 Git 新旧服务及存储回归通过，v2 新增日志 12/12；应用源码与 8dc4b0c 匹配，保留测试后 README 的单独差异。05b4455 增加实际 OCI manifest／config／layer 字节校验，images-v1 类型／构建／contracts／原报告计算通过，v2 镜像 6/6 且源码指纹完全匹配固定提交。只是准确源码与镜像内容身份准备，原交付构建来源、内容 ACK、数据方案及冻结服务仍在实施，4.1／4.2／5.1／5.2 未完成，正式 P1-06 与阶段状态不变。",
         "2026-11-12：fd7e825 增加迁移 27 与只读 DeliveryCollector。交付 producer／材料清单在 Tester 准入前纳入质量配置，绑定原 Job／输出索引／字节及内容 ACK，校验实际 OCI 身份和准确数据方案；拒绝事后削弱、篡改、未知副作用、陈旧来源与未经批准的数据替换，保留人工待审。deliveries-v3 交付 12/12、质量材料 10/10、contracts 18/18、存储 28/28 及 lint／OpenAPI 通过；v2 的类型／当前构建／原采集 8/8／镜像 6/6 复用仅因应用源码一致，v2 驱动路径失败和 v1 成员夹具失败保留。最终 318 个源码指纹全部匹配 fd7e825。实际认证本地 HTTP／Runner SQLite／内容 ACK 使用受控输出字节，未执行 Docker 构建或数据迁移；候选冻结、完整组合及固定提交干净 checkout 仍待实施，4.1／4.2／5.1／5.2、正式 P1-06 与阶段门槛不变。",
         "2026-11-12：a53c085 增加迁移 28、CandidateFreezer 与不可变候选修订。实际读取正式评估／角色候选引用／原质量与交付字节，最终事务重核准确源码、当前正式 Work 证明、未知副作用及高严重问题；原子追加修订／内容外键／REVIEW／事件，接受指针不变。人工项保持 PENDING，不由旧报告或历史兼容结果放行；回执丢失恢复原候选，当前／历史资格分别保留。freezes-v5 类型／lint／当前依赖构建／冻结 14/14 通过；v4 Work 验证 11/11、存储 28/28、OpenAPI 复用的源码差异有单独记录。最终源码指纹绑定 a53c085，三轮原失败报告与源码保留。OpenSpec 4.1／4.2 完成，5.1 真实 Git／Runtime 失败修复组合和 5.2 干净固定 checkout 继续实施；本组准入／Git／Runtime 发布仍是明确 DB 夹具，Runner 使用受控输出，没有 Docker／真实模型／OIDC／Linux/runsc／数据迁移或产品阶段验收，正式工作包状态与门槛不变。",
-        "2026-11-12：facf9ef 新增迁移 29 和原质量 REPORT／RESULT artifact 稳定发布，实际读字节后事务核对准确来源、集合和负责人；失败报告不重写。完整同 Run 组合实际经过计划确认／Scheduler／认证 A2A／Runtime／本地模型协议 HTTP／MCP／Git 归档与合并／Runner 输出／原质量／正式 Work／前向修复计划明确确认／新 SHA 复验／缺陷关闭／准确已测试提交晋升／交付／冻结；4 个实际 Runtime 候选、2 个受控 Job、6 个原报告引用、10 次脚本化模型协议请求。随后在独立干净 Windows checkout 对 facf9ef 冻结离线安装并完成全部 22 项适用检查；原日志、安装记录、结束后源码／锁文件哈希及 checkout 清洁状态已复核。OpenSpec 5.1／5.2 按该实际开发验证范围完成。模型／报告／构建／OCI 输出为明确受控夹具，没有真实模型、生产源码映射工具链、企业 OIDC、Linux／Docker＋gVisor、实际生成应用构建／健康、数据迁移或产品／阶段签认；同一 Codex 实施自查，正式 P1-06 和 G0 状态不变。"
+        "2026-11-12：facf9ef 新增迁移 29 和原质量 REPORT／RESULT artifact 稳定发布，实际读字节后事务核对准确来源、集合和负责人；失败报告不重写。完整同 Run 组合实际经过计划确认／Scheduler／认证 A2A／Runtime／本地模型协议 HTTP／MCP／Git 归档与合并／Runner 输出／原质量／正式 Work／前向修复计划明确确认／新 SHA 复验／缺陷关闭／准确已测试提交晋升／交付／冻结；4 个实际 Runtime 候选、2 个受控 Job、6 个原报告引用、10 次脚本化模型协议请求。随后在独立干净 Windows checkout 对 facf9ef 冻结离线安装并完成全部 22 项适用检查；原日志、安装记录、结束后源码／锁文件哈希及 checkout 清洁状态已复核。OpenSpec 5.1／5.2 按该实际开发验证范围完成。模型／报告／构建／OCI 输出为明确受控夹具，没有真实模型、生产源码映射工具链、企业 OIDC、Linux／Docker＋gVisor、实际生成应用构建／健康、数据迁移或产品／阶段签认；同一 Codex 实施自查，正式 P1-06 和 G0 状态不变。",
+        "2026-12-01 关联 implement-a2a-collaboration-core 四项 A2A 能力实施规划，具体增量与本包对应见 docs/DevMesh_A2A四项能力实施文档.md 第 11 章；本轮只形成设计与待实施任务，不改变原完成证据、工作包状态或阶段门槛。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
       ]
     },
     {
@@ -1780,7 +1821,8 @@
         "enable-assistant-project-execution",
         "fix-generated-site-execution",
         "connect-assistant-execution-details",
-        "simplify-assistant-result-history"
+        "simplify-assistant-result-history",
+        "implement-a2a-collaboration-core"
       ],
       "blockedReason": null,
       "nextCheck": null,
@@ -2015,7 +2057,8 @@
         "project/evidence/P1-08/composer-shortcuts-development-review.md",
         "project/evidence/P1-08/generated-site-execution-development-review.md",
         "project/evidence/P1-08/assistant-execution-details-development-review.md",
-        "project/evidence/P1-08/assistant-result-history-development-review.md"
+        "project/evidence/P1-08/assistant-result-history-development-review.md",
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
       ],
       "reviewNote": null,
       "notes": [
@@ -2058,7 +2101,9 @@
         "2026-11-23：用户要求常规输入快捷键，Codex完成DU-16开发子项：新旧对话Enter发送／Shift+Enter换行，保留Ctrl/Cmd兼容；按钮有效性、IME／229／repeat及发送中保护。构建／类型／相关Lint与4项浏览器开发检查通过，详见composer-shortcuts-development-review；正式工作包和阶段门槛不变。",
         "2026-11-23：用户授权修复新建HTML卡住／无流式输出，Codex完成空来源生成、HTML检查与预览下载、真实SSE、上下文控制、准确准备就绪和原任务逐条恢复。同人开发复核118项通过；真实模型及原英语任务均完成，原24条消息一致，59备份／60升级健康，其他历史任务未启动。详见generated-site-execution-development-review；正式工作包与门槛保持。",
         "2026-11-23：用户授权补齐助手执行的五页签，Codex完成只读鉴权投影、单助手协作说明、成果／预览与日记、历史轮次隔离及原专业路径兼容。同人开发自查55项通过；真实英语任务五页签／下载预览通过，36条原消息及所有记录数量保持，无新迁移或任务重跑。证据见assistant-execution-details-development-review；正式工作包及阶段门槛保持。",
-        "2026-11-23：Codex 完成助手执行历史入口调整并自查。五页签共用历史选择，默认当前输入，等待新成果时可查看上次已保存结果。33 项相关回归通过，真实英语任务仅只读验证。"
+        "2026-11-23：Codex 完成助手执行历史入口调整并自查。五页签共用历史选择，默认当前输入，等待新成果时可查看上次已保存结果。33 项相关回归通过，真实英语任务仅只读验证。",
+        "2026-12-01 关联 implement-a2a-collaboration-core 四项 A2A 能力实施规划，具体增量与本包对应见 docs/DevMesh_A2A四项能力实施文档.md 第 11 章；本轮只形成设计与待实施任务，不改变原完成证据、工作包状态或阶段门槛。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
       ]
     },
     {
@@ -2124,7 +2169,8 @@
         "DevMesh_技术设计方案_V1.1.md"
       ],
       "changes": [
-        "implement-crash-recovery-scan"
+        "implement-crash-recovery-scan",
+        "implement-a2a-collaboration-core"
       ],
       "blockedReason": null,
       "nextCheck": null,
@@ -2133,12 +2179,15 @@
       "codeReferences": [],
       "evidence": [
         "project/evidence/P2-02/recovery-scan-development-review.md",
-        "project/evidence/P2-02/recovery-scan.txt"
+        "project/evidence/P2-02/recovery-scan.txt",
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
       ],
       "reviewNote": null,
       "notes": [
         "2026-11-16：完成1.1／1.2／2.1／2.2，变更4/5。getRecoveryState只读扫描与RecoveryScan冻结包装落地；矩阵覆盖暂停跨重启保持、未知attempt保留、Outbox过期租约转RECONCILE、原键查原事实。recovery-scan 5/5通过；3.1文档同步待完成，正式P2-02／G1不变。",
-        "2026-11-16：完成3.1，变更5/5。设计04、验收、实施文档追加P2-02记录；技术设计重建、三份基线更新，OpenSpec与台账同步，manage check/validate通过。正式P2-02仍NOT_STARTED，G0～G4未变。"
+        "2026-11-16：完成3.1，变更5/5。设计04、验收、实施文档追加P2-02记录；技术设计重建、三份基线更新，OpenSpec与台账同步，manage check/validate通过。正式P2-02仍NOT_STARTED，G0～G4未变。",
+        "2026-12-01 关联 implement-a2a-collaboration-core 四项 A2A 能力实施规划，具体增量与本包对应见 docs/DevMesh_A2A四项能力实施文档.md 第 11 章；本轮只形成设计与待实施任务，不改变原完成证据、工作包状态或阶段门槛。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
       ]
     },
     {
@@ -2637,15 +2686,22 @@
         "DevMesh_实施文档_V1.0.md",
         "DevMesh_技术设计方案_V1.1.md"
       ],
-      "changes": [],
+      "changes": [
+        "implement-a2a-collaboration-core"
+      ],
       "blockedReason": null,
       "nextCheck": null,
       "startedAt": null,
       "completedAt": null,
       "codeReferences": [],
-      "evidence": [],
+      "evidence": [
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
+      ],
       "reviewNote": null,
-      "notes": []
+      "notes": [
+        "2026-12-01 关联 implement-a2a-collaboration-core 四项 A2A 能力实施规划，具体增量与本包对应见 docs/DevMesh_A2A四项能力实施文档.md 第 11 章；本轮只形成设计与待实施任务，不改变原完成证据、工作包状态或阶段门槛。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
+      ]
     },
     {
       "id": "P4-03",
@@ -2667,17 +2723,22 @@
         "DevMesh_技术设计方案_V1.1.md"
       ],
       "changes": [
-        "improve-local-quickstart"
+        "improve-local-quickstart",
+        "implement-a2a-collaboration-core"
       ],
       "blockedReason": null,
       "nextCheck": null,
       "startedAt": null,
       "completedAt": null,
       "codeReferences": [],
-      "evidence": [],
+      "evidence": [
+        "project/evidence/P1-03/a2a-collaboration-development/实施与验证记录.md"
+      ],
       "reviewNote": null,
       "notes": [
-        "2026-11-17 Codex 按用户要求整理 README 本机快速开始，并同步部署指南；仅为运维文档准备增量，P4-03 目标环境运维演练仍未开始。验证记录见 openspec/changes/improve-local-quickstart/verification.md。"
+        "2026-11-17 Codex 按用户要求整理 README 本机快速开始，并同步部署指南；仅为运维文档准备增量，P4-03 目标环境运维演练仍未开始。验证记录见 openspec/changes/improve-local-quickstart/verification.md。",
+        "2026-12-01 关联 implement-a2a-collaboration-core 四项 A2A 能力实施规划，具体增量与本包对应见 docs/DevMesh_A2A四项能力实施文档.md 第 11 章；本轮只形成设计与待实施任务，不改变原完成证据、工作包状态或阶段门槛。",
+        "2026-12-01 Codex 按用户新增实施授权开发 A2A 专项：真实专家选择、原任务核对、协作关系与任务级预检审计接入前端。开发证据及未验环境见 a2a-collaboration-development；正式状态、负责人及门槛仍沿用原事实，本次开发责任为 Codex，不冒充正式认领或产品验收。影响复核：同步技术专题01～06、实施和验收补充，PRD范围不变，基线按修改后字节登记。"
       ]
     },
     {

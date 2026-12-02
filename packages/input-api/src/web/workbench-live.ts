@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {domainEvent,workbenchEventFrame,workbenchEventSubscription,workspaceView} from '@devmesh/contracts';
+import {domainEvent,workbenchEventFrame,workbenchEventSubscription,workspaceView,collaborationChangeFrame} from '@devmesh/contracts';
 import type {DomainEvent,WorkbenchEventSubscription,ModelProgressFrame} from '@devmesh/contracts';
 import {WorkbenchApiError} from './workbench-api.js';
 
@@ -10,6 +10,7 @@ export interface WorkbenchLiveState {
 }
 export interface WorkbenchLiveStream {streamId:string;role:ModelProgressFrame['role'];index:number;text:string;state:'streaming'|'persisted'|'interrupted'}
 interface Options {
+ onCollaborationChanged?:(revision:number)=>void;
  scope:WorkbenchEventSubscription;
  read:(path:string,signal:AbortSignal)=>Promise<unknown>;
  onState:(state:WorkbenchLiveState)=>void;
@@ -98,6 +99,7 @@ export function observeWorkbenchEvents(options:Options){
  function connect(){
   if(disposed)return;const token=epoch,afterSeq=cursor,url=new URL('/events',location.href);url.protocol=url.protocol==='https:'?'wss:':'ws:';
   url.search=new URLSearchParams({principalId:scope.principalId,projectId:scope.projectId,runId:scope.runId,afterSeq:String(afterSeq)}).toString();
+  if(options.onCollaborationChanged)url.searchParams.set('eventSchema','collaboration.v1');
   status='connecting';emit();let subscribed=false;
   let socket:WebSocket;try{socket=new WebSocket(url);peer=socket;}catch{reconnect();return;}
   handshake=setTimeout(()=>{if(token===epoch&&!disposed)reconnect();},16000);
@@ -105,7 +107,8 @@ export function observeWorkbenchEvents(options:Options){
    if(disposed||token!==epoch||peer!==socket)return;
    try{
     if(typeof message.data!=='string'||encoder.encode(message.data).byteLength>maximumBufferedBytes)throw Error('Invalid event frame size');
-    const frame=workbenchEventFrame.parse(JSON.parse(message.data));
+    const raw=JSON.parse(message.data);if(raw?.kind==='collaboration-changed'){const changed=collaborationChangeFrame.parse(raw);if(!options.onCollaborationChanged||!subscribed||changed.projectId!==scope.projectId||changed.runId!==scope.runId)throw Error('Foreign collaboration frame');options.onCollaborationChanged(changed.revision);return;}
+    const frame=workbenchEventFrame.parse(raw);
     if(frame.projectId!==scope.projectId||frame.runId!==scope.runId)throw Error('Foreign event frame');
     if(frame.kind==='subscribed'){if(subscribed||frame.afterSeq!==afterSeq)throw Error('Subscription cursor differs');subscribed=true;clearTimeout(handshake);handshake=undefined;return;}
     if(!subscribed)throw Error('Frame preceded subscription');

@@ -4,6 +4,7 @@ import express from 'express';
 import { AgentCard } from '@a2a-js/sdk';
 import { agentCardHandler, jsonRpcHandler } from '@a2a-js/sdk/server/express';
 import type { SqliteStorage, AgentManifest, EndpointConfig } from '@devmesh/storage-sqlite';
+import {readTraceContext,createTraceContext,withTraceContext} from '@devmesh/storage-sqlite';
 import { AgentRegistry, cardHash } from './registry.js';
 import type { CredentialResolver } from './registry.js';
 import { DurableRequestHandler } from './handler.js';
@@ -25,22 +26,24 @@ export function mountInternalAgents(app:Express,storage:SqliteStorage,options:In
   for(const i of options.identities){const secret=await options.resolveCredential(i.credentialRef);if(!secret||secret.length<16)continue;const expected=Buffer.from(secret);if(expected.length===presented.length&&timingSafeEqual(expected,presented))return i.principalId;}return undefined;
  };
  const auth:RequestHandler=async(req,res,next)=>{try{const principal=await authenticate(req);if(!principal){res.set('WWW-Authenticate','Bearer').status(401).json({error:'SERVICE_AUTH_REQUIRED'});return;}res.locals.a2aPrincipal=principal;next();}catch{res.status(503).json({error:'SERVICE_AUTH_UNAVAILABLE'});}};
- for(const e of options.manifest.endpoints.filter(e=>e.hosting==='local')){
+ const mounted=new Map<string,string>();
+ function mount(e:EndpointConfig,path:string){const owner=mounted.get(path);if(owner){if(owner!==e.endpointId)throw Error('Historical Agent route identity cannot be reassigned');return;}mounted.set(path,e.endpointId);
   const card=createRoleCard(e);if(cardHash(card)!==e.cardHash)throw new Error('Configured cardHash does not match hosted card: '+e.endpointId);
-  const path=e.role?'/internal/agents/'+e.role:'/internal/services/'+encodeURIComponent(e.agentKey);
   if(new URL(e.address).pathname!==path+'/a2a'||new URL(e.cardUrl).pathname!==path+'/agent-card.json')throw new Error('Local endpoint path differs from hosted route');
-  const handler=new DurableRequestHandler(storage,registry,e,card);handlers.set(e.endpointId,handler);
+  const handler=new DurableRequestHandler(storage,registry,e,card);if(!handlers.has(e.endpointId))handlers.set(e.endpointId,handler);
   // SDK 1.3's Card middleware JSON-serializes the supplied object directly.
   // Convert protobuf oneofs through its codec at this transport boundary.
   app.use(path+'/agent-card.json',auth,agentCardHandler({agentCardProvider:async()=>AgentCard.toJSON(card) as AgentCard}));
-  app.use(path+'/a2a',auth,express.json({limit:'128kb'}),jsonRpcHandler({requestHandler:handler,userBuilder:async req=>{
+  app.use(path+'/a2a',auth,express.json({limit:'128kb'}),(req,_res,next)=>withTraceContext(readTraceContext(req.headers.traceparent)??createTraceContext(),()=>next()),jsonRpcHandler({requestHandler:handler,userBuilder:async req=>{
    const userName=String(req.res!.locals.a2aPrincipal),controller=new AbortController();req.res!.once('close',()=>controller.abort());return {isAuthenticated:true,userName,signal:controller.signal};
   }}));
  }
+ for(const e of options.manifest.endpoints.filter(e=>e.hosting==='local'))mount(e,e.role&&options.manifest.schemaVersion==='devmesh.agent-manifest.v1'?'/internal/agents/'+e.role:'/internal/services/'+encodeURIComponent(e.agentKey));
  let healthTimer:NodeJS.Timeout|undefined,projectionTimer:NodeJS.Timeout|undefined;
  return {registry,handlers,
   async activate(){
    if(disposed)throw new Error('A2A service was closed');
+   const history=await storage.request('getRegistrySnapshot',{});for(const {config:e} of history.endpoints.filter(v=>v.config.hosting==='local')){const path=new URL(e.address).pathname.replace(/\/a2a$/,'');if(!/^\/internal\/(agents|services)\/[A-Za-z0-9._-]+$/.test(path))throw Error('Invalid historical Agent route');mount(e,path);}
    await storage.request('recoverAcceptedWork',{});
    await registry.reconcile(options.manifest,options.resolveCredential);
    healthTimer=setInterval(()=>{if(!runningHealth)runningHealth=registry.checkHealth(options.manifest,options.resolveCredential).catch(()=>{registry.closeAdmission();}).finally(()=>{runningHealth=undefined;});},options.healthIntervalMs??60000);healthTimer.unref();

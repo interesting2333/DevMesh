@@ -37,7 +37,14 @@ export function checkHistory(db: DatabaseSync, migrations: readonly Migration[])
   const rows = db.prepare('SELECT version,name,sha256 FROM schema_migrations ORDER BY version').all();
   for (const [index, row] of rows.entries()) {
     const expected = migrations[index];
-    if (!expected || row.version !== expected.version || row.name !== expected.name || row.sha256 !== expected.sha256) throw new StorageError('MIGRATION_HISTORY_MISMATCH', 409, 'Unknown, non-contiguous or changed migration history');
+    // The baseline commit shipped migration 60 with a stale manifest digest.
+    // Preserve that historical audit row only when the exact known digest pair
+    // AND the installed table definition match; no general checksum exception.
+    const knownBaseline60=expected?.version===60&&row.version===60&&row.name==='0060-generationadoptions.sql'&&
+      row.sha256==='45ce2d340eb95f0d9a90a1023ad8b4bad1a6c93c8a8c490d26f3f18d41ee3563'&&
+      expected.sha256==='3813f4ab7693516caabf859d4c67087bfa03c2de2b11c10104789c885f8e9c02'&&
+      String(db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='conversation_generation_adoptions'").get()?.sql??'').replace(/\s+/g,' ').trim().replace(/;$/,'')===expected.sql.replace(/\s+/g,' ').trim().replace(/;$/,'');
+    if (!expected || row.version !== expected.version || row.name !== expected.name || row.sha256 !== expected.sha256&&!knownBaseline60) throw new StorageError('MIGRATION_HISTORY_MISMATCH', 409, 'Unknown, non-contiguous or changed migration history');
   }
   if (!rows.length) throw new StorageError('MIGRATION_HISTORY_MISMATCH', 409, 'Uncommitted/empty migration history');
   if (db.prepare('PRAGMA user_version').get()?.user_version !== rows.length) throw new StorageError('MIGRATION_HISTORY_MISMATCH', 409, 'SQLite version marker differs from migration history');

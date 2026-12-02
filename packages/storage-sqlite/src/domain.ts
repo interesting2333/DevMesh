@@ -1,3 +1,6 @@
+import {createCollaborationDomain} from './collaboration-domain.js';
+import {collaborationRequests} from './collaboration-protocol.js';
+import type {CollaborationMethod} from './collaboration-protocol.js';
 import {createWorkbenchSpaceDomain} from './workbench-spaces-domain.js';
 import {workbenchSpaceRequests} from './workbench-spaces-protocol.js';
 import type {WorkbenchSpaceMethod} from './workbench-spaces-protocol.js';
@@ -14,7 +17,7 @@ import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { assertResourceVersion, domainEvent, executionPermit, parseContract, planDraft } from '@devmesh/contracts';
 import { requests } from './protocol.js';
-import type { Meta, Method, Parsed, RunView, AttemptView, OutboxView, ControlTargetView, ControlStatusView, RecoveryStateView, ChangeView, ConfigAdjustmentView, InvocationView, ContentPinView, PublicTaskView, ContentArchiveView, ProjectStatsView, ProjectConfigExportView, HistoryExportView, ExposureView } from './protocol.js';
+import type { Meta, Method, Parsed, RunView, AttemptView, OutboxView, ControlTargetView, ControlStatusView, ChangeView, ConfigAdjustmentView, InvocationView, ContentPinView, PublicTaskView, ContentArchiveView, HistoryExportView, ExposureView } from './protocol.js';
 import { StorageError } from './errors.js';
 import { digest, transaction } from './migrations.js';
 import { canonical } from './json.js';
@@ -151,6 +154,7 @@ export function createDomain(db: DatabaseSync) {
     bump(runId);event(runId,String(original),'PipelineChanged',payload,{attemptId});
   },(attemptId,workspaceRef)=>quality.assertPipelinePrepared(attemptId,workspaceRef));
   const plans = createPlanDomain(db);
+  const collaboration = createCollaborationDomain(db);
   const verifiedRepairs=createVerifiedRepairDomain(db);
   const candidateIntegrations=createCandidateIntegrationDomain(db,plans);
   const quality=createQualityDomain(db,candidateIntegrations);
@@ -329,6 +333,8 @@ export function createDomain(db: DatabaseSync) {
         const graph=plans.inspect(current,parseContract(planDraft,JSON.parse(String(plan.content_json))));
         if(graph.issues.length)throw new StorageError('PLAN_INVALID',422,'Plan checks must pass before confirmation',{issues:graph.issues.slice(0,100)});
       }
+      const executionProfile=collaboration.profile(input.runId,input.planRevision);
+      if((executionProfile?.profileHash??undefined)!==input.executionProfileHash)throw new StorageError('EXECUTION_PROFILE_CHANGED',409,'Review the expert requirements before confirming');
       const repair=verifiedRepairs.assertConfirmation(input.runId,input.planRevision,input.carryForwardHash);
       insert('plan_confirmations',{run_id:input.runId,plan_revision:input.planRevision,requirement_revision:input.requirementRevision,review_hash:input.reviewHash,actor:meta.principalId,operation_id:operationId,created_at:now()});
       const decisionId=uid('decision');
@@ -352,7 +358,7 @@ export function createDomain(db: DatabaseSync) {
     if (!ref || !get("SELECT artifact_id FROM artifacts WHERE artifact_id=? AND run_id=? AND content_hash=? AND state='READY'", ref.artifactId, runId, ref.sha256)) throw new StorageError('RECONCILIATION_EVIDENCE_REQUIRED', 409, 'A persisted evidence artifact belonging to the Run is required');
   }
 
-  function admitWorkFacts(input:Parsed<'admitWorks'>,operationId:string){
+  function admitWorkFacts(input:Parsed<'admitWorks'>,operationId:string,pooled=false){
     const {meta}=input;
     const current = writable(input);
     if (current.control_gate !== 'OPEN' || current.run_epoch !== input.runEpoch) throw new StorageError('ADMISSION_CLOSED', 409, 'Run gate or epoch changed');
@@ -383,7 +389,7 @@ export function createDomain(db: DatabaseSync) {
       const permit = parseContract(executionPermit, { schemaVersion: 'devmesh.permit.v1', ownerKind: 'workflowAttempt', runId: input.runId, runEpoch: input.runEpoch, workId: requested.workId, workEpoch: requested.workEpoch, attemptId, grantId, activationId, notBefore: time, expiresAt: new Date(Date.parse(time)+15000).toISOString(), resources: requested.resources });
       insert('execution_grants', { grant_id: grantId, run_id: input.runId, attempt_id: attemptId, activation_id: activationId, permit_json: canonical(permit), status: 'ACTIVE', created_at: time, expires_at: permit.expiresAt });
       insert('role_slots', { run_id: input.runId, role: String(work.role), attempt_id: attemptId, activation_id: activationId });
-      const inputManifestId=registry.freezeDispatch(attemptId,String(work.role),requested.endpoint,fingerprint,snapshotId);
+      const inputManifestId=registry.freezeDispatch(attemptId,String(work.role),requested.endpoint,fingerprint,snapshotId,pooled);
       outbox(dispatchId, requested.endpoint.endpointId, { schemaVersion: 'devmesh.dispatch-intent.v1', operationId: dispatchId, runId: input.runId, attemptId, workId: requested.workId, workRevision: requested.workRevision, endpoint: requested.endpoint, roleSnapshotId: snapshotId, permit, inputFingerprint: fingerprint, ...(inputManifestId?{inputManifestId}:{}) });
       bump(input.runId);
       event(input.runId, operationId, 'WorkAdmitted', { workId: requested.workId, attemptId, activationId }, { workId: requested.workId, attemptId });
@@ -455,7 +461,8 @@ export function createDomain(db: DatabaseSync) {
           throw new StorageError('ADMISSION_CLOSED',409,'Run still requires clarification');
         const {work,manifest,promptHash}=scheduler.currentManifest(input,current);
         scheduler.reserve(input,current,work,promptHash);
-        const result=admitWorkFacts({...input,works:[{...input.work,inputManifest:manifest}]},operationId);
+        const result=admitWorkFacts({...input,works:[{...input.work,inputManifest:manifest}]},operationId,true);
+        collaboration.freezeScheduled(input,result.attemptIds[0]!);
         insert('scheduled_work',{attempt_id:result.attemptIds[0]!,run_id:input.runId,plan_revision:input.planRevision,runner_id:input.runnerId,reservation_key:input.reservationKey,caller_id:input.callerId});
         return result;
       },()=>{plans.authorized(meta.principalId,input.runId,true);});
@@ -1015,6 +1022,7 @@ export function createDomain(db: DatabaseSync) {
     },
   };
   return { execute(method: Method, input: unknown): unknown {
+    if(Object.hasOwn(collaborationRequests,method))return collaboration.execute(method as CollaborationMethod,input);
     if(Object.hasOwn(workbenchSpaceRequests,method))return spaces.execute(method as WorkbenchSpaceMethod,input);
     if(Object.hasOwn(conversationRequests,method))return conversations.execute(method as ConversationMethod,input);
     if(Object.hasOwn(acceptanceAbortRecoveryRequests,method))return acceptanceAbortRecovery.execute(method as AcceptanceAbortRecoveryMethod,input);

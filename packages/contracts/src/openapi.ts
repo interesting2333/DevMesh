@@ -20,8 +20,17 @@ import { planReviewView } from './plans.js';
 import {workbenchDeliveryView} from './workbench-delivery.js';
 import {workbenchEventSubscription,workbenchEventFrame,modelProgressFrame} from './workbench-events.js';
 import {runControlStatus} from './control.js';
+import {collaborationView,collaborationChangeFrame,collaborationWork,workSelectionRequirement,planExecutionProfile,recoveryCheck,operationPreflight} from './collaboration.js';
 
 export const schemas = {
+  CollaborationChangeFrame:collaborationChangeFrame,
+  CollaborationPage:collaborationView.extend({nextCursor:z.string().nullable(),snapshotId:z.uuid(),telemetryStatus:z.strictObject({state:z.enum(['ready','degraded','disabled']),droppedSpans:z.number().int().nonnegative()}).optional()}),
+  CollaborationTeam:z.strictObject({runId:ids.run,works:z.array(collaborationWork).max(30),limitations:z.array(z.string()).max(16)}),
+  ConfigurePlanExecutionProfile:z.strictObject({selectionPolicyVersion:opaqueKey,works:z.array(workSelectionRequirement).min(1).max(30)}),PlanExecutionProfile:planExecutionProfile,
+  CreateRecoveryCheck:z.strictObject({attemptId:ids.attempt}),RecoveryCheck:recoveryCheck,
+  PlanScopePreflight:z.strictObject({workId:ids.work,mode:z.literal('PLAN_SCOPE'),toolName:opaqueKey,args:z.record(z.string(),z.json())}),
+  PlanScopePreflightResult:operationPreflight.pick({mode:true,decision:true,preflightId:true,reasonCodes:true,targetFacts:true,expiresAt:true}).extend({executionAuthorized:z.literal(false)}),
+  OperationPreflightView:operationPreflight.omit({principalId:true,grantId:true,activationId:true,argsHash:true,roleConfigHash:true}),
   AssistantExecutionDetails:assistantExecutionDetails,AssistantLiveFrame:assistantLiveFrame,AssistantTaskList:assistantTaskList,AssistantApply:assistantApplyInput,AssistantApplication:assistantApplicationView,
   ConversationDelete:conversationDelete,ConversationDeletionState:conversationDeletionState,
   ConversationRename:conversationRename,ConversationConfirm:conversationConfirm,ConversationWorkContext:conversationWorkContext,
@@ -249,6 +258,15 @@ export function createOpenApiDocument() {
   const download=paths[downloadPath]!.get as {responses:Record<string,unknown>};
   download.responses['200']={description:'原冻结材料的 inert attachment；权限和实际内容复核；不接受或重新生成',headers:{'Content-Disposition':{schema:{type:'string'},description:'attachment'},'X-Content-Type-Options':{schema:{type:'string',const:'nosniff'}}},content:{'application/octet-stream':{schema:{type:'string',format:'binary'}}}};
   download.responses['416']={description:'此材料入口不支持 Range；原下载授权及内容保持不变',content:content('ErrorEnvelope')};
+  const collaborationRun=[parameter('runId',ids.run)];
+  add('/api/v1/runs/{runId}/collaboration','get','ReadCollaboration','CollaborationPage',[...collaborationRun,parameter('workId',ids.work,'query',false),parameter('cursor',z.string().max(2048),'query',false),parameter('limit',z.coerce.number().int().min(1).max(200),'query',false)]);
+  add('/api/v1/runs/{runId}/team','get','ReadCollaborationTeam','CollaborationTeam',[...collaborationRun]);
+  add('/api/v1/runs/{runId}/recovery-checks','post','CreateRecoveryCheck','RecoveryCheck',[...collaborationRun,key],'CreateRecoveryCheck','202');
+  add('/api/v1/runs/{runId}/recovery-checks/{checkId}','get','ReadRecoveryCheck','RecoveryCheck',[...collaborationRun,parameter('checkId',opaqueKey)]);
+  add('/api/v1/runs/{runId}/operation-preflights','post','InspectPlanScope','PlanScopePreflightResult',[...collaborationRun],'PlanScopePreflight','200');
+  add('/api/v1/runs/{runId}/operation-preflights/{preflightId}','get','ReadOperationPreflight','OperationPreflightView',[...collaborationRun,parameter('preflightId',opaqueKey)]);
+  add('/api/v1/runs/{runId}/plans/{planRevision}/execution-profile','post','ConfigurePlanExecutionProfile','PlanExecutionProfile',[...collaborationRun,parameter('planRevision',revision)],'ConfigurePlanExecutionProfile','200');
+  for(const [path,item] of Object.entries(paths))if(path.includes('/collaboration')||path.endsWith('/team')||path.includes('/recovery-checks')||path.includes('/operation-preflights')||path.endsWith('/execution-profile'))for(const value of Object.values(item)){const op=value as Record<string,unknown>;op['x-implementation-status']='implemented-offline';op.security=[{trustedIdentity:[]}];op.description='当前项目成员鉴权；恢复仅核对原任务，计划预检不授予执行权限；完整真实模型与 Runner 验收另行记录。';}
   for(const path of ['/api/v1/projects','/api/v1/runs/{runId}/messages','/api/v1/runs/{runId}/questions:answer']){
     const post=paths[path]!.post as Record<string,unknown>;post['x-implementation-status']='implemented-offline';post.security=[{trustedIdentity:[]}];post.description='已实现持久输入与当前成员授权；默认无身份接入点时拒绝请求。保存成功不表示真实模型处理完成。';
   }

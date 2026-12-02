@@ -8,6 +8,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registryFixture,prepareDispatch } from './fixtures/a2a-data.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import {AgentRuntime} from '../packages/agent-runtime/dist/index.mjs';
+import {RecoveryCoordinator} from '../packages/platform-core/dist/index.mjs';
+import {randomUUID} from 'node:crypto';
+import {z} from '../packages/agent-runtime/node_modules/zod/index.js';
 for(const mode of ['model-sent','tool-sent'])test('real Runtime SIGKILL after '+mode+' preserves uncertainty and cannot replay',async t=>{
  let notify;const cutpoint=new Promise(resolve=>notify=resolve);
  const server=createServer(async(req,res)=>{for await(const _chunk of req){/* consume actual HTTP request */}if(mode==='model-sent'){notify({stage:mode});return;}res.end(JSON.stringify({id:'crash-response',model:'test.model',choices:[{index:0,finish_reason:'tool_calls',message:{role:'assistant',content:'',tool_calls:[{id:'crash_call',type:'function',function:{name:'repo_read',arguments:'{"path":"README.md"}'}}]}}],usage:{prompt_tokens:40,completion_tokens:20}}));});
@@ -24,4 +28,6 @@ for(const mode of ['model-sent','tool-sent'])test('real Runtime SIGKILL after '+
  const session=await f.sessions.ensure('user_1',p.runId,p.attemptId),step=await f.storage.request('getModelStep',{principalId:'user_1',sessionId:session.sessionId,stepNo:1});assert.equal(step.state,mode==='model-sent'?'SENT':'RESPONDED');
  if(mode==='tool-sent')assert.equal((await f.storage.request('getRuntimeTool',{activationId:p.delegation.activationId,stepNo:1,toolCallId:'crash_call'})).state,'OUTCOME_UNKNOWN');
  assert.deepEqual(await f.storage.request('recoverRuntimeActivations',{}),{activations:0,tools:0});
+ let queries=0,executions=0;const runtime=new AgentRuntime(f.storage,f.content,[],[{name:'repo_read',description:'Original crash operation query',schema:z.strictObject({path:z.string()}),effectClass:'NONIDEMPOTENT_WRITE',async execute(){executions++;throw Error('Recovery must not execute');},async query(){queries++;return {state:'OUTCOME_UNKNOWN'};}}]),coordinator=new RecoveryCoordinator(f.storage,(attemptId,principalId,runId)=>runtime.reconcileAttempt(principalId,runId,attemptId));
+ const before=(await f.storage.request('inspect',{})).counts,check=await f.storage.request('createRecoveryCheck',{principalId:'user_1',runId:p.runId,attemptId:p.attemptId,requestKey:randomUUID()});await coordinator.tick();assert.equal(queries,mode==='tool-sent'?1:0);assert.equal(executions,0);assert.notEqual((await f.storage.request('getRecoveryCheck',{principalId:'user_1',runId:p.runId,checkId:check.checkId})).state,'KNOWN');const after=(await f.storage.request('inspect',{})).counts;for(const table of ['attempts','a2a_tasks','model_steps','tool_operations'])assert.equal(after[table],before[table],table);
 });

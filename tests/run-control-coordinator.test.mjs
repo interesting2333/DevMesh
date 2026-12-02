@@ -29,7 +29,7 @@ test('unknown target is inspected, never stopped twice, and only then completes 
   const f = await paused(t), calls = [];
   const backend = {
     configured: true,
-    async stop(target) { calls.push('stop'); return { state: 'UNKNOWN', evidence: { reason: 'lost-ack' } }; },
+    async stop(_target) { calls.push('stop'); return { state: 'UNKNOWN', evidence: { reason: 'lost-ack' } }; },
     async inspect(target) { calls.push('inspect'); assert.equal(target.targetId, f.attemptId); return { state: 'RELEASED' }; }
   };
   const coordinator = new RunControlCoordinator(f.storage, backend, { principalId: 'coordinator.local' });

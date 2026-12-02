@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import {collaborationRequests} from './collaboration-protocol.js';
+import type {CollaborationResults} from './collaboration-protocol.js';
 import {workbenchSpaceRequests} from './workbench-spaces-protocol.js';
 import type {WorkbenchSpaceResults} from './workbench-spaces-protocol.js';
 import {conversationRequests} from './conversation-protocol.js';
@@ -85,9 +87,10 @@ const limit = z.number().int().min(1).max(200).default(50);
 const roleSnapshot = z.strictObject({ role, revision: opaqueKey, provider: opaqueKey, model: opaqueKey, promptArtifactId: ids.artifact, outputSchemaId: opaqueKey, allowedTools: z.array(opaqueKey), maxSteps: revision, contextLimitTokens: revision, outputReserveTokens: revision, requestTimeoutMs: revision, maxReadOnlyRetries: epoch });
 const endpointTarget=z.strictObject({endpointId:opaqueKey,revision,cardHash:sha256,registryGenerationId:opaqueKey});
 const resources=z.array(z.strictObject({kind:z.enum(['snapshot','workspace','projectRepository','dataset']),resourceId:opaqueKey,access:z.enum(['read','write'])})).min(1).max(64);
-const admissionWork=z.strictObject({workId:ids.work,workRevision:revision,workEpoch:epoch,inputManifest,roleSnapshot,endpoint:endpointTarget,resources});
+const admissionWork=z.strictObject({workId:ids.work,workRevision:revision,workEpoch:epoch,inputManifest,roleSnapshot,endpoint:endpointTarget,resources,selectionBasis:z.strictObject({profileHash:sha256,registryProjectionRevision:revision,executionProfileRef:opaqueKey,reasonCodes:z.array(opaqueKey).min(1).max(32)}).optional()});
 const verificationOutputs=z.array(z.strictObject({slot:opaqueKey,ref:artifactRef})).max(64);
 export const requests = {
+  ...collaborationRequests,
   ...conversationRequests,...workbenchSpaceRequests,
   ...releaseExportRequests,
   ...releaseAccessRequests,
@@ -129,9 +132,9 @@ export const requests = {
   registerContent: z.strictObject({ contentHash: sha256, byteSize: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), mimeType: z.string().min(1).max(128) }),
   createProjectWithRun: z.strictObject({ meta, projectId: ids.project.optional(), name: projectName, baseCommit: gitCommit, contentHash: sha256, kind: z.enum(['NEW', 'ITERATION', 'FIX']).default('NEW'), clientMessageId: z.uuid() }),
   publishPlan: z.strictObject({ ...conditional, requirementRevision: revision, planRevision: revision, requirements: productOutput, plan: planDraft, planContentHash: sha256 }),
-  confirmPlan: z.strictObject({ ...conditional, planRevision: revision, requirementRevision: revision, reviewHash: sha256,carryForwardHash:sha256.optional() }),
+  confirmPlan: z.strictObject({ ...conditional, planRevision: revision, requirementRevision: revision, reviewHash: sha256,carryForwardHash:sha256.optional(),executionProfileHash:sha256.optional() }),
   getPlanReview: z.strictObject({ principalId: opaqueKey, runId: ids.run, planRevision: revision.optional() }),
-  confirmReviewedPlan: z.strictObject({ ...conditional, planRevision: revision, requirementRevision: revision, reviewHash: sha256,carryForwardHash:sha256.optional() }),
+  confirmReviewedPlan: z.strictObject({ ...conditional, planRevision: revision, requirementRevision: revision, reviewHash: sha256,carryForwardHash:sha256.optional(),executionProfileHash:sha256.optional() }),
   admitWorks: z.strictObject({ ...conditional, runEpoch: epoch, planRevision: revision, works: z.array(admissionWork).min(1).max(2) }),
   nextScheduledWork:z.strictObject({limit:z.number().int().min(1).max(100).default(24)}),
   deferScheduledWork:z.strictObject({runId:ids.run,resourceRevision:revision}),
@@ -226,7 +229,7 @@ export type HistoryExportView = { projectId: string; cutoffAt: string; complete:
 export type ExposureView = { exposureId: string; projectId: string; agentKey: string; revision: number; state: string; card: { name: string; description: string; version: string; skills: string[] }; cardHash: string; createdAt: string; updatedAt: string; publishedAt: string | null };
 export type AttemptView = { attemptId: string; runId: string; workId: string; role: string; state: string; attemptNo: number; dispatchOperationId: string; endedAt: string | null };
 export type OutboxView = { outboxId: string; operationId: string; destination: string; payload: Record<string, unknown>; status: string; deliveryAttempt: number; leaseOwner: string | null; leaseUntil: string | null };
-export interface Results extends WorkbenchSpaceResults, ConversationResults, ReleaseExportResults, SessionResults, RegistryResults, RuntimeResults, InputResults, PreparationResults, ToolResults, PipelineResults, RepoResults, WorkspaceResults, RepoFileResults, SourceArchiveResults, CandidateIntegrationResults, CandidateMaterialResults, WorkspacePreservationResults, WorkspaceMaintenanceResults, WorkspaceReclamationResults, CandidateResults, QualityResults, WorkVerificationResults, VerifiedFindingResults, VerifiedRepairResults, ReleaseDeliveryResults, ReleaseFreezeResults, CandidateReviewResults, PreviewResults, PreviewAccessResults, PreviewSessionResults, AcceptanceResults, AcceptanceReadinessResults, AcceptanceCommitResults, AcceptanceAbortResults, AcceptanceAbortRecoveryResults, ReleasePublicationResults, ReleaseAccessResults, ReleaseSessionResults {
+export interface Results extends CollaborationResults, WorkbenchSpaceResults, ConversationResults, ReleaseExportResults, SessionResults, RegistryResults, RuntimeResults, InputResults, PreparationResults, ToolResults, PipelineResults, RepoResults, WorkspaceResults, RepoFileResults, SourceArchiveResults, CandidateIntegrationResults, CandidateMaterialResults, WorkspacePreservationResults, WorkspaceMaintenanceResults, WorkspaceReclamationResults, CandidateResults, QualityResults, WorkVerificationResults, VerifiedFindingResults, VerifiedRepairResults, ReleaseDeliveryResults, ReleaseFreezeResults, CandidateReviewResults, PreviewResults, PreviewAccessResults, PreviewSessionResults, AcceptanceResults, AcceptanceReadinessResults, AcceptanceCommitResults, AcceptanceAbortResults, AcceptanceAbortRecoveryResults, ReleasePublicationResults, ReleaseAccessResults, ReleaseSessionResults {
   registerContent: { contentHash: string; storageKey: string };
   createProjectWithRun: OperationResult;
   publishPlan: OperationResult;

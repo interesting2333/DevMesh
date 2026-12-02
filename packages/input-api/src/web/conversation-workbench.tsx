@@ -1,3 +1,4 @@
+import {A2ACollaboration} from './a2a-collaboration.js';
 import {ConversationLive} from './conversation-live.js';
 import {handleComposerKeyDown,composerKeyboardHint} from './composer-keyboard.js';
 import {ConversationProjectTasks} from './conversation-project-tasks.js';
@@ -145,7 +146,7 @@ export function ConversationWorkbench({principalId,initialConversationId,initial
    if(receipt.status!=='SUCCEEDED')throw Error('Command outcome unknown');await store.current.finishControl(record.key);setUiPending(null);setProblem('');if(record.kind==='RENAME')setRename(false);await readConversation(id);await projects();
   }catch(e){if(record&&e instanceof WorkbenchApiError&&['CONVERSATION_TITLE_CHANGED','BASIS_SUPERSEDED','PLAN_SUPERSEDED','PRECONDITION_FAILED','PLAN_ALREADY_CONFIRMED','REQUIRED_QUESTIONS_UNANSWERED','INTERPRETATION_PENDING','PLAN_INVALID','CONVERSATION_ACTION_BUSY','RUN_TERMINAL','ADMISSION_CLOSED'].includes(e.code)){await store.current.finishControl(record.key,'FAILED');setUiPending(null);setProblem(record.kind==='RENAME'?'名称已在别处变化。本次改名未生效，请核对新名称后重试。':'当前方案或任务状态已变化，本次确认未生效。请重新审阅当前方案。');await readConversation(id);}else{if(record?.kind==='RENAME')setRename(false);setProblem(record?'操作结果尚未确认，原请求已保存在本机。请使用下方入口核实。':fileError(e));}}finally{working.current=false;setSending(false);}
  }
- function confirmPlan(){if(!context?.plan)return;const p=context.plan;void uiCommand({kind:'CONFIRM',body:conversationConfirm.parse({inputRevision:context.inputRevision,basis:{runId:p.runId,planRevision:p.planRevision,requirementRevision:p.requirementRevision,reviewHash:p.reviewHash,resourceRevision:p.resourceRevision},...(p.carryForward?{carryForwardHash:p.carryForward.sha256}:{})})});}
+ function confirmPlan(){if(!context?.plan)return;const p=context.plan;void uiCommand({kind:'CONFIRM',body:conversationConfirm.parse({inputRevision:context.inputRevision,basis:{runId:p.runId,planRevision:p.planRevision,requirementRevision:p.requirementRevision,reviewHash:p.reviewHash,...(p.executionProfile?{executionProfileHash:p.executionProfile.profileHash}:{}),resourceRevision:p.resourceRevision},...(p.carryForward?{carryForwardHash:p.carryForward.sha256}:{})})});}
  const readonly=view?.canWrite===false;
  const current=view?.conversation,blocked=current?.blockReason,active=current&&['QUEUED','THINKING','WORKING'].includes(current.state),filtered=list;
  const pausable=current&&!['PAUSED','PAUSING','CANCELLING','CANCELLED','COMPLETED'].includes(current.state)&&(active||current.runId&&!context?.run.terminalOutcome);
@@ -167,6 +168,7 @@ export function ConversationWorkbench({principalId,initialConversationId,initial
  {!id&&!denied&&<WorkbenchWelcome onUse={ready&&!text.trim()&&!memory&&!pending&&!failed.current?value=>{edit({text:value});input.current?.focus();}:null}/>}
  {view?.messages.map(m=><ConversationMessage key={m.messageId} message={m} read={api} needsAnswer={m.seq===current?.lastSeq&&current.state==='WAITING_USER'}/>)}
  {current&&!denied&&<ConversationLive principalId={principalId} current={current} onProgress={()=>{if(output.current&&follow.current&&!document.getSelection()?.toString())output.current.scrollTop=output.current.scrollHeight;}}/>}
+ {current?.projectId&&current.runId&&!denied&&<A2ACollaboration key={current.runId+':a2a'} runId={current.runId} principalId={principalId} read={api} compact/>}
  {current?.projectId&&current.runId&&!denied&&<ConversationDelivery key={current.runId} projectId={current.projectId} runId={current.runId} read={api} onInspect={(candidateId,tab)=>{setCandidateRequest({runId:current.runId!,candidateId,tab});setDetailTab(tab);setDetail(true);setPanel('conversation');}} onRelease={()=>{setDetailTab('成果');setDetail(true);setPanel('conversation');}}/>}
  {readonly&&<p className="notice">当前为只读查看，不能发送或控制任务。</p>}{current&&current.state!=='IDLE'&&<div className="chat-state" role="status" data-state={current.state}>{stateName[current.state]??current.state}</div>}
  {blocked&&<div className="notice" role="status"><p>{reasonText[blocked]??'处理暂时受阻：'+blocked+'。已保存输入与结果仍可查看。'}</p>{blocked.startsWith('MODEL_')&&<button onClick={()=>setSettings(true)}>打开模型设置</button>}{['BLOCKED','UNKNOWN'].includes(current?.state??'')&&<button disabled={sending} onClick={()=>void control('RECONCILE')}>{current?.state==='UNKNOWN'?'核实原处理':'继续处理原输入'}</button>}</div>}

@@ -1,3 +1,5 @@
+export {readTraceContext,currentTraceContext,createTraceContext,currentTraceHeaders,withTraceContext,traceAsync} from './tracing.js';
+export type {TraceContext,TraceSpan,TraceSink} from './tracing.js';
 import { Worker } from 'node:worker_threads';
 import { StorageError } from './errors.js';
 import { acquireWriterLock } from './lock.js';

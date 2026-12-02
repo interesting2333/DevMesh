@@ -1,3 +1,5 @@
+export {CollaborationTelemetry} from './telemetry.js';
+export {RecoveryCoordinator} from './recovery.js';
 import {LocalWorkbenchDirectories,AssistantWorkspaces,DockerAssistantCommands} from '@devmesh/code-workspaces';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -10,6 +12,8 @@ import type { LocalStorage, LocalContentStore, SessionStore } from '@devmesh/blo
 import type { mountInternalAgents, CredentialResolver } from '@devmesh/a2a-adapter';
 import type { PreparationConsumer, RuntimeConsumer, RuntimeTool,RuntimeWorkspaceLifecycle } from '@devmesh/agent-runtime';
 import type { IdentityResolver, LocalPlaywrightAccess, mountInputApi,PreviewAccessGateway,WorkbenchEventLimits } from '@devmesh/input-api';
+import {CollaborationTelemetry} from './telemetry.js';
+import {RecoveryCoordinator} from './recovery.js';
 import type { WorkflowScheduler, WorkflowSchedulerOptions } from './scheduler.js';
 import type {McpSettings,WorkflowMcpOptions,WorkflowMcpServices} from '@devmesh/mcp-tools';
 import {ReleaseExportScheduler} from './release-exports.js';
@@ -58,6 +62,7 @@ export interface FoundationServer {
   consumer?:RuntimeConsumer|undefined;
   preparationConsumer?:PreparationConsumer|undefined;
   scheduler?:WorkflowScheduler|undefined;
+  telemetry?:CollaborationTelemetry|undefined;
   inputApi?:ReturnType<typeof mountInputApi>|undefined;
   mcp?:WorkflowMcpServices|undefined;
   releaseExports?:ReleaseExportScheduler|undefined;
@@ -68,7 +73,8 @@ export interface FoundationServer {
   previewDatasets?:PreviewDatasetConsumer|undefined;
 }
 
-export async function startPlatform(config: Readonly<ServerConfig>,options:{resolveCredential?:CredentialResolver;runtimeTools?:RuntimeTool[];workspaceLifecycle?:(services:NonNullable<FoundationServer['services']>)=>Promise<RuntimeWorkspaceLifecycle>|RuntimeWorkspaceLifecycle;identityResolver?:IdentityResolver;playwrightPreviewResultsDir?:string;localPlaywright?:LocalPlaywrightAccess;workbenchEvents?:WorkbenchEventLimits;previewGateway?:PreviewAccessGateway;previewPolicies?:Readonly<Record<string,string>>;previewDatasets?:(services:NonNullable<FoundationServer['services']>)=>Promise<PreviewDatasetConsumerOptions>|PreviewDatasetConsumerOptions;previewLifecycle?:(services:NonNullable<FoundationServer['services']>)=>Promise<PreviewLifecycleConsumerOptions>|PreviewLifecycleConsumerOptions;acceptancePolicies?:Readonly<Record<string,string>>;acceptancePreparation?:(services:NonNullable<FoundationServer['services']>)=>Promise<AcceptancePreparationConsumerOptions>|AcceptancePreparationConsumerOptions;acceptanceAbort?:(services:NonNullable<FoundationServer['services']>)=>Promise<AcceptanceAbortConsumerOptions>|AcceptanceAbortConsumerOptions;releasePublication?:(services:NonNullable<FoundationServer['services']>)=>Promise<ReleasePublicationConsumerOptions>|ReleasePublicationConsumerOptions;scheduler?:WorkflowSchedulerOptions;mcp?:(services:NonNullable<FoundationServer['services']>)=>Promise<WorkflowMcpOptions>|WorkflowMcpOptions}={}): Promise<FoundationServer> {
+export async function startPlatform(config: Readonly<ServerConfig>,options:{conversationOrchestration?:'assistant'|'a2a';telemetry?:{endpoint:string;serviceName?:string};resolveCredential?:CredentialResolver;runtimeTools?:RuntimeTool[];workspaceLifecycle?:(services:NonNullable<FoundationServer['services']>)=>Promise<RuntimeWorkspaceLifecycle>|RuntimeWorkspaceLifecycle;identityResolver?:IdentityResolver;playwrightPreviewResultsDir?:string;localPlaywright?:LocalPlaywrightAccess;workbenchEvents?:WorkbenchEventLimits;previewGateway?:PreviewAccessGateway;previewPolicies?:Readonly<Record<string,string>>;previewDatasets?:(services:NonNullable<FoundationServer['services']>)=>Promise<PreviewDatasetConsumerOptions>|PreviewDatasetConsumerOptions;previewLifecycle?:(services:NonNullable<FoundationServer['services']>)=>Promise<PreviewLifecycleConsumerOptions>|PreviewLifecycleConsumerOptions;acceptancePolicies?:Readonly<Record<string,string>>;acceptancePreparation?:(services:NonNullable<FoundationServer['services']>)=>Promise<AcceptancePreparationConsumerOptions>|AcceptancePreparationConsumerOptions;acceptanceAbort?:(services:NonNullable<FoundationServer['services']>)=>Promise<AcceptanceAbortConsumerOptions>|AcceptanceAbortConsumerOptions;releasePublication?:(services:NonNullable<FoundationServer['services']>)=>Promise<ReleasePublicationConsumerOptions>|ReleasePublicationConsumerOptions;scheduler?:WorkflowSchedulerOptions;mcp?:(services:NonNullable<FoundationServer['services']>)=>Promise<WorkflowMcpOptions>|WorkflowMcpOptions}={}): Promise<FoundationServer> {
+  const telemetry=options.telemetry?new CollaborationTelemetry(options.telemetry.endpoint,options.telemetry.serviceName):undefined;
   const previewPolicies=options.previewPolicies?Object.freeze({...options.previewPolicies}):undefined;
   const acceptancePolicies=options.acceptancePolicies?Object.freeze({...options.acceptancePolicies}):undefined;
   if(config.a2a&&!config.storage)throw new Error('A2A requires explicitly initialized durable storage');
@@ -131,6 +137,7 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{reso
   let conversationConsumer:import('@devmesh/agent-runtime').ConversationRuntime|undefined;
   let conversationProvider:import('@devmesh/agent-runtime').ModelProvider|undefined;
   let scheduler:WorkflowScheduler|undefined;
+  let recovery:RecoveryCoordinator|undefined;
   let a2aModule:typeof import('@devmesh/a2a-adapter')|undefined;
   let inputApi:ReturnType<typeof mountInputApi>|undefined;
   let mcp:WorkflowMcpServices|undefined;
@@ -145,14 +152,14 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{reso
   catch(error){await storageFiber?.dispose();throw error;}
   if(config.inputApi&&services)services.directories=new LocalWorkbenchDirectories(services.local.storage,config.inputApi.workspaceRoots??[config.inputApi.repositoryRoot]);
   if(config.assistant?.enabled&&services?.directories){const commands=config.assistant.backend==='docker-development'?new DockerAssistantCommands(join(services.local.dataRoot,'assistant-workspaces'),config.assistant.imageDigest!,config.assistant.timeoutMs):undefined;await commands?.probe();services.assistant=new AssistantWorkspaces(join(services.local.dataRoot,'assistant-workspaces'),services.directories,commands);}
-  if(inputModule&&inputBaseline&&services){const {ConversationRuntime}=await import('@devmesh/agent-runtime');conversationConsumer=new ConversationRuntime(services.local.storage,services.content,{baseline:inputBaseline,assistant:services.assistant,progress:update=>{if(inputApi?.enabled)inputApi.publishConversationProgress(update);},repositoryContext:async(principalId,conversationId)=>services!.assistant?{binding:(await services!.local.storage.request('getConversationSpaceContext',{principalId,conversationId})).binding}:services!.directories!.conversationContext(principalId,conversationId),provider:()=>conversationProvider,preparation:()=>!!preparationConsumer&&preparationAvailable,execution:()=>!!scheduler&&!!options.workspaceLifecycle,tokenLimit:runtimeConfig?.tokenLimit??100000});}
+  if(inputModule&&inputBaseline&&services){const {ConversationRuntime}=await import('@devmesh/agent-runtime');conversationConsumer=new ConversationRuntime(services.local.storage,services.content,{baseline:inputBaseline,assistant:options.conversationOrchestration==='a2a'?undefined:services.assistant,progress:update=>{if(inputApi?.enabled)inputApi.publishConversationProgress(update);},repositoryContext:async(principalId,conversationId)=>services!.assistant?{binding:(await services!.local.storage.request('getConversationSpaceContext',{principalId,conversationId})).binding}:services!.directories!.conversationContext(principalId,conversationId),provider:()=>conversationProvider,preparation:()=>!!preparationConsumer&&preparationAvailable,execution:()=>!!scheduler&&!!options.workspaceLifecycle,tokenLimit:runtimeConfig?.tokenLimit??100000});}
   try{
     if(config.mcp&&services){
       const {createMcpSettings}=await import('@devmesh/mcp-tools');
       externalMcp=createMcpSettings(join(services.local.dataRoot,'settings'),services.local.storage,config.mcp.endpoints,undefined,
         ()=>config.runtime?mcp?.playwrightMcpCheckIds??[]:[]);
     }
-    if(inputModule&&inputBaseline&&services){const acceptor=acceptancePolicies?new ReleaseAcceptor(services.local.storage,services.content):undefined;inputApi=inputModule.mountInputApi(app,services.content,{enabled:true,baseline:inputBaseline,identityResolver:options.identityResolver,events:{...options.workbenchEvents,closeTimeoutMs:Math.min(options.workbenchEvents?.closeTimeoutMs??250,config.shutdownTimeoutMs)},previewGateway:options.previewGateway,previewPolicies,settingsRoot:join(services.local.dataRoot,'settings'),mcpSettings:externalMcp&&config.mcp?{...externalMcp,administrator:config.mcp.administrator,playwrightPreviewResultsDir:options.playwrightPreviewResultsDir,localPlaywright:options.localPlaywright}:undefined,directories:services.directories,assistant:services.assistant,conversations:conversationConsumer?{admission:()=>config.inputApi?.conversationAdmission!==false,capabilities:()=>conversationConsumer!.capabilities(),control:(principalId,conversationId,body,key)=>conversationConsumer!.control(principalId,conversationId,body,key)}:undefined,...(acceptor?{acceptance:{policies:acceptancePolicies!,commit:input=>acceptor.accept(input)}}:{})});}}
+    if(inputModule&&inputBaseline&&services){const acceptor=acceptancePolicies?new ReleaseAcceptor(services.local.storage,services.content):undefined;inputApi=inputModule.mountInputApi(app,services.content,{enabled:true,baseline:inputBaseline,identityResolver:options.identityResolver,collaborationDiagnostics:()=>({state:telemetry?.state??'disabled',droppedSpans:telemetry?.dropped??0}),events:{...options.workbenchEvents,closeTimeoutMs:Math.min(options.workbenchEvents?.closeTimeoutMs??250,config.shutdownTimeoutMs)},previewGateway:options.previewGateway,previewPolicies,settingsRoot:join(services.local.dataRoot,'settings'),mcpSettings:externalMcp&&config.mcp?{...externalMcp,administrator:config.mcp.administrator,playwrightPreviewResultsDir:options.playwrightPreviewResultsDir,localPlaywright:options.localPlaywright}:undefined,directories:services.directories,assistant:services.assistant,conversations:conversationConsumer?{admission:()=>config.inputApi?.conversationAdmission!==false,capabilities:()=>conversationConsumer!.capabilities(),control:(principalId,conversationId,body,key)=>conversationConsumer!.control(principalId,conversationId,body,key)}:undefined,...(acceptor?{acceptance:{policies:acceptancePolicies!,commit:input=>acceptor.accept(input)}}:{})});}}
   catch(error){await agents?.stop();await storageFiber?.dispose();throw error;}
   app.use((_request, response) => { response.status(404).json({ error: 'NOT_FOUND' }); });
   const server = createServer({ headersTimeout: 5000, requestTimeout: config.inputApi?35000:10000 }, app);
@@ -207,7 +214,7 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{reso
     mcp?.stopAdmission();
     externalMcp?.stopAdmission();
     const failures:unknown[]=[];
-    const actions=[()=>inputApi?.stop(),()=>conversationConsumer?.stop(),()=>previewLifecycle?.stop(),()=>previewDatasets?.stop(),()=>acceptancePreparation?.stop(),()=>releasePublication?.stop(),()=>acceptanceAbort?.stop(),()=>releaseExports?.stop(),()=>scheduler?.stop(),()=>preparationConsumer?.stop(),()=>consumer?.stop(),()=>mcp?.close(),()=>externalMcp?.close(),()=>agents?.stop(),()=>fiber.dispose(),()=>storageFiber?.dispose()];
+    const actions=[()=>inputApi?.stop(),()=>conversationConsumer?.stop(),()=>previewLifecycle?.stop(),()=>previewDatasets?.stop(),()=>acceptancePreparation?.stop(),()=>releasePublication?.stop(),()=>acceptanceAbort?.stop(),()=>releaseExports?.stop(),()=>recovery?.stop(),()=>telemetry?.stop(),()=>scheduler?.stop(),()=>preparationConsumer?.stop(),()=>consumer?.stop(),()=>mcp?.close(),()=>externalMcp?.close(),()=>agents?.stop(),()=>fiber.dispose(),()=>storageFiber?.dispose()];
     for(const action of actions)try{await action();}catch(error){failures.push(error);}
     if(failures.length){server.closeAllConnections();for(const socket of sockets)socket.destroy();throw new AggregateError(failures,'Platform resource release failed');}
   }
@@ -225,13 +232,15 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{reso
     if(options.releasePublication&&services)releasePublication=await ReleasePublicationConsumer.create(services.local.storage,await options.releasePublication(services));
     if(options.previewDatasets&&services)previewDatasets=await PreviewDatasetConsumer.create(services.local.storage,await options.previewDatasets(services));
     if(options.previewLifecycle&&services)previewLifecycle=await PreviewLifecycleConsumer.create(services.local.storage,await options.previewLifecycle(services));
-    if(options.mcp&&services){const {startWorkflowMcpServices}=await import('@devmesh/mcp-tools');mcp=await startWorkflowMcpServices(services.local.storage,services.content,await options.mcp(services));}
+    telemetry?.start();
+    if(options.mcp&&services){const {startWorkflowMcpServices}=await import('@devmesh/mcp-tools');mcp=await startWorkflowMcpServices(services.local.storage,services.content,{...await options.mcp(services),...(telemetry?{traceSink:telemetry.record}:{})});}
     const externalTools=await externalMcp?.start(Boolean(runtimeConfig));
     if(config.releaseExports&&services){
       const {LocalReleaseExportSources}=await import('@devmesh/code-workspaces');
       releaseExports=new ReleaseExportScheduler(services.content,new LocalReleaseExportSources(services.local.dataRoot),config.releaseExports);
       releaseExports.start();
     }
+    if(services){recovery=new RecoveryCoordinator(services.local.storage);recovery.start();}
     if(runtimeConfig&&services&&runtimeModule){
       const { DeepSeekProvider, AgentRuntime, RuntimeConsumer } = runtimeModule;
       const credentials=options.resolveCredential??a2aModule!.environmentCredentials();
@@ -239,13 +248,14 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{reso
       const mainProvider=providers.find(p=>p.config.providerId===runtimeConfig.preparation?.productProviderId)??providers[0];
       if(mainProvider&&await credentials(mainProvider.config.credentialRef))conversationProvider=mainProvider;
       const progress=inputApi?.enabled?inputApi.publishModelProgress:undefined;
-      const runtime=new AgentRuntime(services.local.storage,services.content,providers,[...(options.runtimeTools??[]),...(mcp?.tools??[]),...(externalTools??[])],runtimeConfig.tokenLimit,await options.workspaceLifecycle?.(services),progress);
+      const runtime=new AgentRuntime(services.local.storage,services.content,providers,[...(options.runtimeTools??[]),...(mcp?.tools??[]),...(externalTools??[])],runtimeConfig.tokenLimit,await options.workspaceLifecycle?.(services),progress,telemetry?.record);
+      if(recovery)recovery.reconcile=(attemptId,principalId,runId)=>runtime.reconcileAttempt(principalId,runId,attemptId);
       const localEndpoints=config.a2a!.manifest.endpoints.filter(e=>e.hosting==='local'&&e.enabled);
       consumer=new RuntimeConsumer(services.local.storage,runtime,localEndpoints.map(e=>e.endpointId),'runtime.local');
       await consumer.start();
       if(options.scheduler){
         const {WorkflowScheduler}=await import('./scheduler.js');
-        scheduler=new WorkflowScheduler(services.local.storage,agents!.registry,credentials,options.scheduler);
+        scheduler=new WorkflowScheduler(services.local.storage,agents!.registry,credentials,{...options.scheduler,...(telemetry?{traceSink:telemetry.record}:{})});
         scheduler.start();
       }
       const prep=runtimeConfig.preparation;
@@ -287,7 +297,7 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{reso
     ...(agents?{agents}:{}),
     ...(consumer?{consumer}:{}),
     ...(preparationConsumer?{preparationConsumer}:{}),
-    ...(scheduler?{scheduler}:{}),
+    ...(scheduler?{scheduler}:{}),...(telemetry?{telemetry}:{}),
     ...(inputApi?{inputApi}:{}),
     ...(mcp?{mcp}:{}),
     ...(releaseExports?{releaseExports}:{}),

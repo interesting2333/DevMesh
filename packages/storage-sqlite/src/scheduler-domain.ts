@@ -160,9 +160,14 @@ export function createSchedulerDomain(db:DatabaseSync,plans:ReturnType<typeof cr
     const {promptArtifactId:_prompt,...profile}=input.work.roleSnapshot;
     const policyHash=digest(canonical({profile,promptHash,endpoint:input.work.endpoint,callerId:input.callerId,templateVersion:input.templateVersion,
       checkConfigHash:input.checkConfigHash,runnerId:input.runnerId,runnerLimits:input.runnerLimits}));
-    exec('INSERT OR IGNORE INTO scheduler_run_roles VALUES(?,?,?)',input.runId,work.role,policyHash);
-    if(get('SELECT policy_hash FROM scheduler_run_roles WHERE run_id=? AND role=?',input.runId,work.role)?.policy_hash!==policyHash)
-      reject('SCHEDULER_ROLE_POLICY_CHANGED','Current Run role policy is frozen');
+    if(input.work.selectionBasis){
+      const basis=input.work.selectionBasis,expertHash=digest(canonical({profile,promptHash,executionProfileRef:basis.executionProfileRef,profileHash:basis.profileHash,callerId:input.callerId,templateVersion:input.templateVersion,checkConfigHash:input.checkConfigHash,runnerId:input.runnerId,runnerLimits:input.runnerLimits}));
+      exec('INSERT OR IGNORE INTO scheduler_expert_policies VALUES(?,?,?,?,?)',input.runId,input.planRevision,work.workId,basis.executionProfileRef,expertHash);
+      if(get('SELECT policy_hash FROM scheduler_expert_policies WHERE run_id=? AND plan_revision=? AND work_id=? AND execution_profile_ref=?',input.runId,input.planRevision,work.workId,basis.executionProfileRef)?.policy_hash!==expertHash)reject('SCHEDULER_ROLE_POLICY_CHANGED','Expert execution profile is frozen for this work');
+    }else{
+      exec('INSERT OR IGNORE INTO scheduler_run_roles VALUES(?,?,?)',input.runId,work.role,policyHash);
+      if(get('SELECT policy_hash FROM scheduler_run_roles WHERE run_id=? AND role=?',input.runId,work.role)?.policy_hash!==policyHash)reject('SCHEDULER_ROLE_POLICY_CHANGED','Current Run role policy is frozen');
+    }
     exec('UPDATE scheduler_run_budget SET admitted_attempts=admitted_attempts+1,reserved_ms=reserved_ms+? WHERE run_id=?',work.estimatedResources.timeoutMs,input.runId);
     touch(String(run.project_id));
   }

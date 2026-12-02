@@ -1,6 +1,7 @@
 import {opaqueKey} from '@devmesh/contracts';
 import type {PipelineDefinition} from '@devmesh/contracts';
 import type {LocalContentStore} from '@devmesh/blob-store';
+import type {TraceSink} from '@devmesh/storage-sqlite';
 import type {SqliteStorage} from '@devmesh/storage-sqlite';
 import type {RunnerClient} from '@devmesh/runner';
 import type {RuntimeTool} from '@devmesh/agent-runtime';
@@ -23,6 +24,7 @@ import type {ToolDefinition} from './protocol.js';
 export type McpServiceKind='repo'|'docs'|'tests'|'issues'|'pipeline';
 export interface WorkflowMcpIdentity {serviceId:string;controllerId:string;credentialRef:string;timeoutMs?:number}
 export interface WorkflowMcpOptions {
+  traceSink?:TraceSink;
   identities:Partial<Record<McpServiceKind,WorkflowMcpIdentity>>;
   credentials:(ref:string)=>Promise<string|undefined>;
   repo?:{snapshots:readonly RepoSnapshot[];git?:Omit<RepoGitOptions,'storage'>};
@@ -58,7 +60,7 @@ export async function startWorkflowMcpServices(storage:SqliteStorage,content:Loc
         const pending=Promise.resolve().then(()=>d.execute(i));active.add(pending);void pending.finally(()=>active.delete(pending)).catch(()=>{});return pending;
       }}));
       const server=await serveMcp({serviceId:identity.serviceId,version:'1.0.0',identities:[{controllerId:identity.controllerId,credentialRef:identity.credentialRef,allowedTools:names}],credentials:options.credentials,authority,tools:wrapped});servers.push(server);
-      const client=new McpToolClient({endpointId:identity.serviceId,endpoint:server.endpoint,credentialRef:identity.credentialRef,credentials:options.credentials,...(identity.timeoutMs!==undefined?{timeoutMs:identity.timeoutMs}:{})});clients.push(client);await client.connect();tools.push(...runtimeMcpTools(client,defs));
+      const client=new McpToolClient({endpointId:identity.serviceId,endpoint:server.endpoint,credentialRef:identity.credentialRef,credentials:options.credentials,...(options.traceSink?{traceSink:options.traceSink}:{}),traceContext:operationId=>storage.request('getTraceContext',{operationId}),...(identity.timeoutMs!==undefined?{timeoutMs:identity.timeoutMs}:{})});clients.push(client);await client.connect();tools.push(...runtimeMcpTools(client,defs));
     }
     coordinator?.start();
     const playwrightMcpCheckIds = Object.freeze((options.tests?.checks ?? [])

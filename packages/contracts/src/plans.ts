@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {planExecutionProfile} from './collaboration.js';
 import { planDraft } from './outputs.js';
 import { artifactRef,gitCommit, ids, opaqueKey, revision, sha256, timestamp } from './primitives.js';
 
@@ -10,6 +11,7 @@ export type PlanIssue = z.output<typeof planIssue>;
 export const planReviewView = z.strictObject({
   projectId: ids.project, runId: ids.run, resourceRevision: revision, planRevision: revision,
   requirementRevision: revision, reviewHash: sha256, baseCommit: gitCommit,
+  executionProfile:planExecutionProfile.optional(),
   plan: planDraft, mode: z.enum(['current','history']), canConfirm: z.boolean(),
   confirmation: z.strictObject({actor:opaqueKey,operationId:ids.operation,confirmedAt:timestamp}).nullable(),
   executionAuthorization:z.strictObject({authorizationId:opaqueKey,authorizedAt:timestamp}).nullable().optional(),

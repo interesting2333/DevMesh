@@ -87,7 +87,7 @@ export function createConversationDomain(db:DatabaseSync,operation:Operation,eve
    if(!get("SELECT 1 FROM conversation_turns WHERE conversation_id=? AND input_revision=? AND state='DONE'",id,c.input_revision!))fail('BASIS_SUPERSEDED');
    if(!['WAITING_CONFIRMATION','BLOCKED','PAUSED','IDLE'].includes(String(c.state))||get("SELECT 1 FROM conversation_turns WHERE conversation_id=? AND state IN ('READY','ACTIVE','SENT','RESPONDED','APPLYING','UNKNOWN')",id))fail('CONVERSATION_ACTION_BUSY');
    if(get('SELECT 1 FROM conversation_plan_admissions WHERE run_id=? AND plan_revision=?',basis.runId,basis.planRevision))fail('PLAN_ALREADY_CONFIRMED');
-   const result=confirmPlan({meta:{...meta,scopeId:basis.runId},runId:basis.runId,planRevision:basis.planRevision,requirementRevision:basis.requirementRevision,reviewHash:basis.reviewHash,ifMatch:'"r'+basis.resourceRevision+'"',...(body.carryForwardHash?{carryForwardHash:body.carryForwardHash}:{})},operationId);
+   const result=confirmPlan({meta:{...meta,scopeId:basis.runId},runId:basis.runId,planRevision:basis.planRevision,requirementRevision:basis.requirementRevision,reviewHash:basis.reviewHash,...(basis.executionProfileHash?{executionProfileHash:basis.executionProfileHash}:{}),ifMatch:'"r'+basis.resourceRevision+'"',...(body.carryForwardHash?{carryForwardHash:body.carryForwardHash}:{})},operationId);
    add(id,'user','确认方案 v'+basis.planRevision,[],null,null,basis);
    add(id,'progress','方案 v'+basis.planRevision+' 已确认。后续进展将依据实际执行条件更新。',[],null,null,basis);
    exec("UPDATE conversations SET state=CASE WHEN state='PAUSED' THEN state ELSE 'WORKING' END,block_reason=NULL,last_observed=NULL WHERE conversation_id=?",id);

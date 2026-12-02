@@ -54,6 +54,7 @@ export type InputApiOptions={enabled?:false}|{
   conversations?:ConversationAccess|undefined;
   directories?:WorkbenchDirectoryAccess|undefined;
   assistant?:AssistantBackend|undefined;
+  collaborationDiagnostics?:()=>{state:'ready'|'degraded'|'disabled';droppedSpans:number};
   maximumUploads?:number;diagnostic?:(detail:{requestId:string;error:unknown})=>void;
 };
 const runFile=promisify(execFile);
@@ -456,7 +457,7 @@ export function mountInputApi(app:Express,content:LocalContentStore,options:Inpu
   mountWorkbenchSpaceRoutes(router,content,route,options.directories);
   mountConversationRoutes(router,content,route,options.conversations,options.directories);
   mountAssistantRoutes(router,content,route,options.assistant);
-  mountWorkbenchRoutes(router,content,route,!!options.conversations,options.conversations?.admission?.()!==false);
+  mountWorkbenchRoutes(router,content,route,!!options.conversations,options.conversations?.admission?.()!==false,options.collaborationDiagnostics);
   mountPreviewRoutes(router,content,options.previewGateway,route);
   mountPreviewManagementRoutes(router,content,options.previewPolicies,route);
   mountExportRoutes(router,content,route);

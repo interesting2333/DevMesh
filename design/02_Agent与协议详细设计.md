@@ -616,3 +616,9 @@ ConversationRuntime为唯一面向用户的协调入口。一次有界模型调�
 ConversationRuntime 的仓库上下文由受信任宿主 LocalWorkbenchDirectories 解析，按当前会话权限读取冻结 commit 的有界源文件（最多6个、总24KB，检查前30个候选，排除敏感／无效路径）。模型输入中的空间说明和代码作为数据，不扩大工具授权。输入项目及迭代与 workbench_run_sources 原子登记，PreparationRuntime.workspaceBootstrap 优先读取该 Run 来源，再使用原全局模板回退；原始用户正文不改写。LocalManagedWorkspaces.resolveSource 可由宿主注入 directories.projectSource，将冻结提交导入隔离 bare 仓库；仍使用已有围栏、清单验证和执行许可，目录绑定不表示 Runner 已接入。
 
 准备任务仅在 WAITING 采集冻结提交材料；已派发原请求恢复使用已保存材料，不重新依赖本地源目录。
+
+## A2A 专家池与受控执行增量（2026-12-01）
+
+manifest v1 原形及 hash 语义保留；v2 允许同角色多个端点，显式默认绑定与 capabilityProfiles 随 Registry generation 原子提交。本地专家以稳定 agentKey 路由，历史身份不得复用。计划确认附 executionProfileHash；无 profile 继续默认绑定。调度用技能、输出、配置、健康、调用权限做硬筛选，按优先级、已提交的队列观测和端点 ID 稳定排序，不调用评分模型。先选人再做该配置的资源规划，准入重验投影，原子冻结选择、资源与派发；同角色单 Attempt／每 Run 两角色并发限制不变。
+
+repo.writeFile、repo.deleteFile、repo.commit、tests.start 提供只读 inspect，复用参数、绑定与路径检查；审计持久化后再次授权，再由原围栏和 CAS 执行。已有 operation 优先检查不可变请求，沿用原 query/reconcile。批准的目录前缀语义保留，不开放 glob。MCP 严格 v1 请求不增加客户端 preflightId。首期不覆盖任意 Shell 或独立远端工具的执行边界。

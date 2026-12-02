@@ -6,7 +6,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdir,writeFile,readFile,open,unlink,symlink,rename,link,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
-import {repoGitTools,workflowToolAuthority,serveMcp,McpToolClient,runtimeMcpTools,ToolError} from '../packages/mcp-tools/dist/index.mjs';
+import {repoGitTools,workflowToolAuthority,serveMcp,McpToolClient,runtimeMcpTools,ToolError,testTools} from '../packages/mcp-tools/dist/index.mjs';
 import {httpFixture,prepareDispatch} from './fixtures/a2a-data.mjs';
 import {meta} from './fixtures/storage-data.mjs';
 import {ExecutionGrantLease} from '../packages/agent-runtime/dist/index.mjs';
@@ -58,6 +58,30 @@ test('real Git commit and project integration retain scope, base, original ident
   await assert.rejects(f.call('repo.commit',id,{...f.args,message:'Different'}),{code:'IDEMPOTENCY_KEY_REUSED'});
   const integrated=await f.call('repo.integrate',op(),{workspaceRef:'workspace_01',baseCommit:f.baseCommit,commit:commit.commit});assert.equal(integrated.state,'SUCCEEDED');assert.equal(await git(f.root,'rev-parse','refs/devmesh/candidates/'+f.p.runId),commit.commit);
   const conflict=await f.call('repo.integrate',op(),{workspaceRef:'workspace_01',baseCommit:f.baseCommit,commit:commit.commit});assert.equal(conflict.state,'CONFLICT');assert.equal(f.leases(),0);assert.deepEqual(f.sql('PRAGMA foreign_key_check'),[]);
+});
+
+test('active safety audit persists denial, closes on audit failure and records revoked requests without writing',async t=>{
+ const f=await fixture(t,{writeScope:['src/board.ts']}),path='src/board.ts',before=await readFile(join(f.root,path),'utf8'),basis={workspaceRef:'workspace_01',baseCommit:f.baseCommit};
+ await assert.rejects(f.call('repo.writeFile',op(),{...basis,path:'src/outside.ts',expectedSha256:null,text:'blocked'}),{code:'REPO_FILE_SCOPE_DENIED'});
+ let view=await f.storage.request('getCollaboration',{principalId:'user_1',runId:f.p.runId});assert.equal(view.summary.blockedOperations,1);assert.equal(view.preflights[0].mode,'ACTIVE_REQUEST');
+ await f.close();const broken=await f.service({request(method,input){if(method==='recordOperationPreflight')throw Error('audit disk failure');return f.storage.request(method,input);}});
+ await assert.rejects(broken.call('repo.writeFile',op(),{...basis,path,expectedSha256:sha(before),text:'must not be written'}));assert.equal(await readFile(join(f.root,path),'utf8'),before);assert.equal(f.sql('SELECT count(*) n FROM repo_file_operations')[0].n,0);
+ await broken.close();const live=await f.service(f.storage),run=await f.storage.request('getRun',{runId:f.p.runId});await f.storage.request('setControlIntent',{meta:meta(f.p.runId),runId:f.p.runId,ifMatch:`"r${run.resourceRevision}"`,action:'pause'});
+ await assert.rejects(live.call('repo.writeFile',op(),{...basis,path,expectedSha256:sha(before),text:'revoked'}),{code:'MCP_AUTHORITY_DENIED'});assert.equal(await readFile(join(f.root,path),'utf8'),before);
+ view=await f.storage.request('getCollaboration',{principalId:'user_1',runId:f.p.runId});assert(view.preflights.some(p=>p.reasonCodes.includes('MCP_AUTHORITY_DENIED')));assert.equal(view.summary.blockedOperations,2);
+});
+
+test('revocation during read-only inspection is audited as denial and prevents the pending write',async t=>{
+ const f=await fixture(t,{writeScope:['src/board.ts']}),path='src/board.ts',before=await readFile(join(f.root,path),'utf8');await f.close();let inspected=false;
+ const service=await f.service(f.storage,tool=>tool.name==='repo.writeFile'?{...tool,async inspect(input){const result=await tool.inspect(input);assert.equal(result.decision,'ALLOW');inspected=true;const run=await f.storage.request('getRun',{runId:f.p.runId});await f.storage.request('setControlIntent',{meta:meta(f.p.runId),runId:f.p.runId,ifMatch:`"r${run.resourceRevision}"`,action:'pause'});return result;}}:tool);
+ await assert.rejects(service.call('repo.writeFile',op(),{workspaceRef:'workspace_01',baseCommit:f.baseCommit,path,expectedSha256:sha(before),text:'must not be written'}));assert(inspected);assert.equal(await readFile(join(f.root,path),'utf8'),before);assert.equal(f.sql('SELECT count(*) n FROM repo_file_operations')[0].n,0);const view=await f.storage.request('getCollaboration',{principalId:'user_1',runId:f.p.runId});assert.equal(view.summary.blockedOperations,1);assert(view.preflights[0].reasonCodes.includes('EXECUTION_PERMIT_INVALID'));
+});
+
+test('file, Git and test inspection create no action and a required missing inspector fails closed',async t=>{
+ const f=await fixture(t,{writeScope:['src/board.ts']}),path='src/board.ts',text='export const count = 9;\n';await writeFile(join(f.root,path),text);const input={controllerId:'repo.controller',operationId:op(),permit:f.permit,signal:new AbortController().signal},before=(await f.storage.request('inspect',{})).counts;
+ const file=await f.tools.find(t=>t.name==='repo.writeFile').inspect({...input,args:{workspaceRef:'workspace_01',baseCommit:f.baseCommit,path,expectedSha256:sha(text),text:'inspected only'}});assert.equal(file.decision,'ALLOW');const commit=await f.tools.find(t=>t.name==='repo.commit').inspect({...input,args:f.args});assert.equal(commit.decision,'ALLOW');
+ let actions=0;const runner={start(){actions++;throw Error('inspect cannot start a job');}},tests=testTools(runner,[{checkId:'approved.unit',imageDigest:image,commandSpec:{kind:'unit'},resourceLimits:{cpu:1,memoryMiB:128,pids:32,temporaryMiB:32,timeoutMs:10000},networkPolicyRef:'none',outputSpec:[]}]);assert.equal((await tests[0].inspect({...input,args:{checkId:'approved.unit',workspaceRef:'workspace_01'}})).decision,'ALLOW');assert.equal((await tests[0].inspect({...input,args:{checkId:'unapproved',workspaceRef:'workspace_01'}})).decision,'DENY');assert.equal(actions,0);assert.equal(await readFile(join(f.root,path),'utf8'),text);assert.equal(await git(f.root,'rev-parse','HEAD'),f.baseCommit);assert.deepEqual((await f.storage.request('inspect',{})).counts,before);
+ await f.close();const service=await f.service(f.storage,tool=>tool.name==='repo.writeFile'?{...tool,inspect:undefined}:tool);await assert.rejects(service.call('repo.writeFile',op(),{workspaceRef:'workspace_01',baseCommit:f.baseCommit,path,expectedSha256:sha(text),text:'must not execute'}),{code:'PREFLIGHT_UNSUPPORTED'});assert.equal(await readFile(join(f.root,path),'utf8'),text);assert.equal(f.sql('SELECT count(*) n FROM repo_file_operations')[0].n,0);const view=await f.storage.request('getCollaboration',{principalId:'user_1',runId:f.p.runId});assert.equal(view.summary.blockedOperations,1);assert.equal(view.preflights[0].decision,'UNSUPPORTED');
 });
 
 test('out of scope paths, an unexpected base, filters and symbolic links cannot become commits',async t=>{
