@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {inputFixture} from './fixtures/input-data.mjs';
 import {ConversationRuntime,providerConfigSchema,ModelError} from '../packages/agent-runtime/dist/index.mjs';
 import {workbenchPlanningFixture} from './fixtures/workbench-planning.mjs';
@@ -40,6 +40,13 @@ test('development delegates actual input with the original identity, binds a Run
  await f.storage.request('appendConversationMessage',f.input('先提供工单系统方案','PLAN'));const turn=await f.process();const v=await f.view();assert(v.conversation.projectId&&v.conversation.runId);assert.equal(v.conversation.executionMode,'PLAN');assert.equal(f.sql('SELECT count(*) n FROM plan_confirmations')[0].n,0);assert.equal(f.sql('SELECT count(*) n FROM conversation_plan_admissions')[0].n,0);
  assert.equal(f.sql('SELECT count(*) n FROM input_messages')[0].n,1);assert.equal(f.sql('SELECT state FROM conversation_turns WHERE turn_id=?',turn.turnId)[0].state,'DONE');
  await assert.rejects(f.storage.request('prepareConversationAction',{turnId:turn.turnId,claimToken:turn.claimToken,action:{kind:'CREATE',goal:'different'}}));
+});
+
+test('an A2A workspace routes editing requests into preparation and preserves explicit plan confirmation',async t=>{
+ const f=await h(t,provider(()=>decision('先整理实施方案。',{intent:'EDIT',action:'EXECUTE_TASK',goal:'订单状态筛选'})),{orchestration:'a2a'});
+ const text='实现订单筛选，先给出待确认方案。demo-a对应tenant-a，默认pageSize=20，非法状态返回400。';
+ assert.equal(f.runtime.capabilities().orchestration,'a2a');await f.storage.request('appendConversationMessage',f.input(text,'PLAN'));await f.process();const view=await f.view();assert(view.conversation.runId);assert.equal(view.conversation.executionMode,'PLAN');assert.equal(view.conversation.blockReason,null);assert.equal(f.sql('SELECT count(*) n FROM conversation_plan_admissions')[0].n,0);assert.equal(f.sql('SELECT count(*) n FROM plan_confirmations')[0].n,0);assert.equal(f.sql('SELECT count(*) n FROM input_messages')[0].n,1);
+ assert.equal(f.sql('SELECT a.content_hash FROM input_messages m JOIN artifacts a ON a.artifact_id=m.body_artifact_id')[0].content_hash,createHash('sha256').update(text).digest('hex'));
 });
 
 test('unknown model outcome stays unknown across recovery and does not automatically call the provider again',async t=>{

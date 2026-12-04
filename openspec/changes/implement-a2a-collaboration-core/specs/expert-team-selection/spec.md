@@ -4,6 +4,26 @@
 
 ## ADDED Requirements
 
+### Requirement: Preserve explicit integration and source scope
+
+The plan completion adapter SHALL prefer the explicitly declared final implementation.commit work over earlier implementation commit checks and SHALL preserve valid output references. An integration-only developer with an explicit commit-resolved check MAY allocate a workspace with empty file write scope; this SHALL NOT grant permission to change any file.
+
+#### Scenario: Implementation and integration both commit
+- **WHEN** an implementation work and the final integration work both declare commit-resolved checks
+- **THEN** the implementation output remains unchanged and dependent tests retain their reference to the final integration
+
+#### Scenario: Empty integration scope
+- **WHEN** an approved developer integration has empty writeScope and an explicit commit-resolved check
+- **THEN** the platform allows its checkout and unchanged-tree archive commit while file writes remain denied; other empty development scopes remain denied
+
+### Requirement: Publish generated requirements with their plan
+
+The platform SHALL freeze the trusted expert catalog with an admitted preparation request, accept bounded skill requirements from architecture output and derive allowed execution profiles from that frozen catalog. The plan and its complete execution profile SHALL publish atomically before review. Legacy preparation without a catalog SHALL retain its original behavior.
+
+#### Scenario: Catalog changes after dispatch
+- **WHEN** configuration changes while an architecture request is in progress
+- **THEN** the resulting plan uses its original catalog and hash, and a profile persistence failure rolls back the plan publication
+
 ### Requirement: Confirmed selection requirements
 
 The platform SHALL 将技能、输出和允许执行配置及策略版本纳入计划确认依据；旧计划没有选择要求时继续使用原默认绑定。

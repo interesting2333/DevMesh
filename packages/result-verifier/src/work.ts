@@ -33,7 +33,7 @@ export class WorkVerifier {
   if(!row){
    const {candidate}=await this.storage.request('getWorkVerificationCandidate',{principalId:input.principalId,runId:input.runId,attemptId:input.attemptId}),bytes=await this.content.readBytes(input.principalId,{kind:'artifact',artifactId:candidate.artifactId},2*1024*1024);
    if(sha256(bytes)!==candidate.sha256)return reject('WORK_VERIFICATION_CANDIDATE_CHANGED');
-   row=await this.storage.request('beginWorkVerification',{...input,candidate:roleOutput.parse(parseReportJson(bytes))});
+   row=await this.storage.request('beginWorkVerification',{principalId:input.principalId,runId:input.runId,attemptId:input.attemptId,operationId:input.operationId,qualityOperationId:input.qualityOperationId??null,candidate:roleOutput.parse(parseReportJson(bytes))});
   }
   await this.originalContent(row);
   const body=Buffer.from(canonical(row.evaluation));if(sha256(body)!==row.expectedHash||body.byteLength!==row.byteSize)return reject('WORK_VERIFICATION_RESULT_CHANGED');

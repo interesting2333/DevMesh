@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {ids,opaqueKey,sha256,revision,epoch,relativeFile,answerQuestionsInput,preparationProfile,preparationDelegation,understandingView} from '@devmesh/contracts';
 import type {OperationResult} from './protocol.js';
+import {workSelectionRequirement} from '@devmesh/contracts';
 const principal={principalId:opaqueKey};
 const meta=z.strictObject({...principal,scopeId:opaqueKey,idempotencyKey:z.uuid()});
 const target={...principal,runId:ids.run};
@@ -31,7 +32,7 @@ export const preparationRequests={
   markPreparationSent:z.strictObject(claim),
   savePreparationResponse:z.strictObject({...claim,responseHash:sha256,providerRequestId:z.string().min(1).max(512),usage:z.strictObject({inputTokens:z.number().int().nonnegative(),outputTokens:z.number().int().nonnegative(),source:z.enum(['provider','estimated'])})}),
   failPreparation:z.strictObject({...claim,errorCode:opaqueKey,unknown:z.boolean(),knownFailure:z.boolean().default(false)}),
-  applyPreparationResponse:z.strictObject({...claim,outputHash:sha256,output:json,planContentHash:sha256.optional()}),
+  applyPreparationResponse:z.strictObject({...claim,outputHash:sha256,output:json,planContentHash:sha256.optional(),executionRequirements:z.strictObject({selectionPolicyVersion:opaqueKey,works:z.array(workSelectionRequirement).min(1).max(30)}).optional()}),
   recoverPreparations:z.strictObject({}),
 };
 export type PreparationMethod=keyof typeof preparationRequests;

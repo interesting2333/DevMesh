@@ -50,11 +50,18 @@ async function fixture(t,{managed=false,writeScope}={}){
   return {...f,p,permit,binding,root,baseCommit,args,sql,service,runner,leases:()=>leases,...await service(f.storage)};
 }
 
+test('an unchanged integration produces a real original commit receipt without staging unrelated files',async t=>{
+ const f=await fixture(t),id=op(),commit=await f.call('repo.commit',id,f.args);assert.equal(commit.state,'SUCCEEDED');assert.notEqual(commit.commit,f.baseCommit);assert.equal(await git(f.root,'rev-parse',commit.commit+'^{tree}'),await git(f.root,'rev-parse',f.baseCommit+'^{tree}'));assert.equal(await git(f.root,'rev-parse','HEAD'),f.baseCommit);assert.deepEqual(await f.call('repo.commit',id,f.args),commit);
+ await writeFile(join(f.root,'outside.txt'),'outside scope');await assert.rejects(f.call('repo.commit',op(),f.args),{code:'MCP_GIT_WRITE_SCOPE_DENIED'});
+});
+
 test('real Git commit and project integration retain scope, base, original identity and atomic refs',async t=>{
   const f=await fixture(t);await writeFile(join(f.root,'src/board.ts'),'export const count = 1;\n');
   const diff=await f.call('repo.diff',op(),{workspaceRef:'workspace_01',baseCommit:f.baseCommit});assert.match(diff.patch,/count = 1/);
   const id=op(),commit=await f.call('repo.commit',id,f.args);assert.equal(commit.state,'SUCCEEDED');assert.notEqual(commit.commit,f.baseCommit);assert.equal(await git(f.root,'rev-parse','HEAD'),f.baseCommit);
   assert.match(await git(f.root,'show',commit.commit+':src/board.ts'),/count = 1/);assert.deepEqual(await f.call('repo.commit',id,f.args),commit);
+  const collaboration=await f.storage.request('getCollaboration',{principalId:'user_1',runId:f.p.runId}),work=collaboration.works.find(w=>w.attemptId===f.p.attemptId);
+  assert.equal(work.savedCommit,commit.commit);assert.equal(work.failure,undefined);assert.equal(collaboration.nodes.some(n=>n.kind==='verification'),false);
   await assert.rejects(f.call('repo.commit',id,{...f.args,message:'Different'}),{code:'IDEMPOTENCY_KEY_REUSED'});
   const integrated=await f.call('repo.integrate',op(),{workspaceRef:'workspace_01',baseCommit:f.baseCommit,commit:commit.commit});assert.equal(integrated.state,'SUCCEEDED');assert.equal(await git(f.root,'rev-parse','refs/devmesh/candidates/'+f.p.runId),commit.commit);
   const conflict=await f.call('repo.integrate',op(),{workspaceRef:'workspace_01',baseCommit:f.baseCommit,commit:commit.commit});assert.equal(conflict.state,'CONFLICT');assert.equal(f.leases(),0);assert.deepEqual(f.sql('PRAGMA foreign_key_check'),[]);

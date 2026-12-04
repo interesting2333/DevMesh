@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ids, revision, epoch, opaqueKey, sha256, gitCommit, inputText, timestamp } from './primitives.js';
 import { requirement, question, sourceRef } from './outputs.js';
+import {modelId} from './model-endpoint.js';
 
 const unique=(values:readonly string[])=>new Set(values).size===values.length;
 export const preparationRole=z.enum(['product','architect']);
@@ -39,7 +40,7 @@ export const understandingView=z.strictObject({
   pendingInputCount:epoch,answerInterventions:epoch,
 });
 export const preparationProfile=z.strictObject({
-  providerId:opaqueKey,model:opaqueKey,promptHash:sha256,providerHash:sha256,
+  providerId:opaqueKey,model:modelId,promptHash:sha256,providerHash:sha256,
   maxOutputTokens:z.number().int().positive().max(32768),tokenLimit:z.number().int().positive(),
   maxInputBytes:z.number().int().min(1024).max(2*1024*1024),
 });

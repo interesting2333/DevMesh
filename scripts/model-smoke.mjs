@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { loadConfig } from '../packages/platform-core/dist/config.mjs';
 import { createModelSettingsStore } from '../packages/input-api/dist/index.mjs';
-import { DeepSeekProvider } from '../packages/agent-runtime/dist/index.mjs';
+import { createModelProvider } from '../packages/agent-runtime/dist/index.mjs';
 
 const args = process.argv.slice(2);
 const index = args.indexOf('--config');
@@ -13,8 +13,9 @@ if (!saved) {
   process.stderr.write(JSON.stringify({ ok: false, code: 'MODEL_NOT_CONFIGURED' }) + '\n');
   process.exit(2);
 }
-const provider = new DeepSeekProvider({
+const provider = createModelProvider({
   providerId: saved.settings.providerId,
+  protocol: saved.settings.protocol,
   endpoint: saved.settings.endpoint,
   model: saved.settings.model,
   credentialRef: 'models.local',
@@ -22,7 +23,7 @@ const provider = new DeepSeekProvider({
   requestTimeoutMs: 120000,
   capabilities: {
     revision: 'operator-declared.v1', contextTokens: 8192, maxOutputTokens: 2048, toolCalls: true,
-    structuredOutput: 'json-object', tokenCounting: 'utf8-conservative-v1', reasoningMode: 'disabled', verification: 'DECLARED'
+    structuredOutput: saved.settings.protocol==='anthropic-messages'?'text-json':'json-object', tokenCounting: 'utf8-conservative-v1', reasoningMode: 'disabled', verification: 'DECLARED'
   }
 }, async () => saved.apiKey);
 

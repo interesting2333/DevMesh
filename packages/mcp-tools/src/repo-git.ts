@@ -91,11 +91,11 @@ export function repoGitTools(options:RepoGitOptions):ToolDefinition[]{
     const [head,changeList,otherList]=await Promise.all([git(root,['rev-parse','HEAD'],signal),git(root,['diff','--no-ext-diff','--no-textconv','--no-renames','--name-only','-z',base,'--'],signal),git(root,['ls-files','--others','--exclude-standard','-z','--'],signal)]);
     if(text(head.out).trim()!==base)throw new ToolError('MCP_GIT_BASE_CHANGED','not-sent');
     const changed=paths(changeList.out),untracked=paths(otherList.out),all=[...new Set([...changed,...untracked])];
-    scoped(all,operation.scope);if(!all.length)throw new ToolError('MCP_GIT_EMPTY_COMMIT','not-sent');await physical(root,all);
+    scoped(all,operation.scope);await physical(root,all);
     await mkdir(options.scratchRoot,{recursive:true});const scratch=await realpath(options.scratchRoot);if(scratch===root||within(root,scratch))throw new ToolError('MCP_GIT_SCRATCH_DENIED','not-sent');
     const temp=await mkdtemp(join(scratch,'repo-')),index=join(temp,'index');
     try{
-      await git(root,['read-tree',base],signal,index);await git(root,['add','-A','--',...all],signal,index);
+      await git(root,['read-tree',base],signal,index);if(all.length)await git(root,['add','-A','--',...all],signal,index);
       const [entries,changes]=await Promise.all([git(root,['ls-files','--stage','-z'],signal,index),git(root,['diff','--cached','--no-ext-diff','--no-textconv','--name-only','-z',base,'--'],signal,index)]);
       for(const row of paths(entries.out))if(!/^100(644|755) [a-f0-9]{40} 0\t/.test(row))throw new ToolError('MCP_GIT_SPECIAL_ENTRY_DENIED','not-sent');
       scoped(paths(changes.out),operation.scope);

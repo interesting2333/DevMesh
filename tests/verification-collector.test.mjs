@@ -3,6 +3,24 @@ import assert from 'node:assert/strict';
 import {QualityCollector} from '../packages/result-verifier/dist/index.mjs';
 import {qualityRunnerFixture as fixture} from './fixtures/quality-runner.mjs';
 import {qualityStorageFixture} from './fixtures/quality-storage.mjs';
+import {hash} from './fixtures/storage-data.mjs';
+
+test('quality collection inside a pending read can complete, while an unresolved write still blocks publication',async t=>{
+ for(const effect of ['READ','NONIDEMPOTENT_WRITE'])await t.test(effect,async t=>{
+  const f=await qualityStorageFixture(t),now=new Date().toISOString(),session=await f.storage.request('ensureSession',{principalId:'user_1',runId:f.p.runId,attemptId:f.attemptId}),contentHash=f.get('SELECT content_hash FROM artifacts WHERE artifact_id=?',f.p.artifactId).content_hash,operationId='op_pending_quality_read';
+  f.insert('a2a_tasks',{endpoint_id:'fixture',task_id:'task_fixture',context_id:'context_fixture',run_id:f.p.runId,attempt_id:f.attemptId,protocol_state:'working',snapshot_json:'{}'});
+  f.insert('runtime_activations',{activation_id:f.grant.activation_id,attempt_id:f.attemptId,grant_id:f.grant.grant_id,session_id:session.sessionId,endpoint_id:'fixture',task_id:'task_fixture',worker_id:'fixture',claim_token:'fixture',config_hash:hash('fixture'),config_json:'{}',max_steps:10,token_limit:10000,state:'RUNNING',created_at:now,updated_at:now});
+  f.insert('operations',{operation_id:operationId,principal_id:'user_1',scope_id:f.p.runId,idempotency_key:'fixture',request_hash:hash('fixture'),kind:'tool',status:'RUNNING',created_at:now,updated_at:now});
+  f.insert('tool_operations',{operation_id:operationId,run_id:f.p.runId,attempt_id:f.attemptId,step_id:'step_fixture',tool_call_id:'call_fixture',endpoint_id:'fixture',tool_name:'quality_report',effect_class:effect,request_hash:hash('fixture'),permit_json:f.grant.permit_json});
+  f.insert('context_snapshots',{context_snapshot_id:'context_fixture',workflow_session_id:session.sessionId,through_message_seq:0,manifest_content_hash:contentHash,config_hash:hash('fixture'),message_refs_json:'[]',created_at:now});
+  f.insert('model_steps',{session_id:session.sessionId,step_no:1,context_snapshot_id:'context_fixture',request_content_hash:contentHash,response_content_hash:contentHash,state:'RESPONDED',started_at:now,ended_at:now});
+  f.insert('runtime_tool_calls',{operation_id:operationId,activation_id:f.grant.activation_id,session_id:session.sessionId,step_no:1,tool_call_id:'call_fixture',args_hash:contentHash,response_hash:contentHash,state:'SENT',created_at:now,updated_at:now});
+  await f.prepareResult();
+  if(effect==='READ'){assert.equal((await f.complete()).state,'EVALUATED');assert.equal(f.get('SELECT state FROM runtime_tool_calls WHERE operation_id=?',operationId).state,'SENT');}
+  else await assert.rejects(f.complete(),{code:'QUALITY_EFFECT_OUTCOME_UNKNOWN'});
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
+ });
+});
 
 test('collector pins source before dispatch and retains original authenticated Runner reports without starting another Job',async t=>{
  const f=await fixture(t);await assert.rejects(f.storage.request('markPipelineStageSent',{pipelineId:f.pipelineId,ordinal:0}),{code:'QUALITY_SOURCE_NOT_PREPARED'});await f.collector.prepare(f.begin);await assert.rejects(f.storage.request('markPipelineStageSent',{pipelineId:f.pipelineId,ordinal:0}),{code:'QUALITY_STAGE_BINDING_INVALID'});await f.prepare();const source=f.get("SELECT * FROM quality_materials WHERE material_key='source'");assert.ok(source.content_hash);const job=await f.runJob(),native=globalThis.fetch,methods=[];

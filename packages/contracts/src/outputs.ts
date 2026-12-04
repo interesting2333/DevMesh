@@ -47,6 +47,7 @@ export const architectOutput = z.strictObject({
   schemaVersion: z.literal('devmesh.architecture.v1'), role: z.literal('architect'),
   interfaces: z.array(z.strictObject({ name: opaqueKey, specificationRef: artifactRef })),
   planDraft, risks: z.array(nonemptyText), capabilityFit: z.strictObject({ supported: z.boolean(), gaps: z.array(nonemptyText) }),
+  executionRequirements:z.array(z.strictObject({workId:ids.work,requiredSkills:z.array(opaqueKey).max(64)})).max(30).optional(),
 });
 export const developerOutput = z.strictObject({
   schemaVersion: z.literal('devmesh.development-result.v1'), role: z.literal('developer'),

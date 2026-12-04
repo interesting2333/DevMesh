@@ -18,7 +18,7 @@ export function pipelineTools(storage:SqliteStorage,runner:RunnerClient,input:re
   if(new Set(definitions.map(d=>d.definitionId)).size!==definitions.length)throw new ToolError('MCP_PIPELINE_CONFIGURATION_INVALID','not-sent');
   const get=(permit:Parameters<ToolDefinition['execute']>[0]['permit'],args:Record<string,unknown>)=>storage.request('getPipeline',{permit,...pipelineGetArgs.parse(args)});
   return [
-    {name:'pipeline.start',description:'Create an independent pipeline with frozen approved stages; acknowledgement is not stage success',schema:pipelineStartArgs,action:'write',effectClass:'NONIDEMPOTENT_WRITE',async execute({permit,operationId,args}){
+    {name:'pipeline.start',description:'Create an independent pipeline with frozen approved stages; acknowledgement is not stage success',schema:pipelineStartArgs,action:'write',effectClass:'NONIDEMPOTENT_WRITE',async inspect({args,permit}){const a=pipelineStartArgs.parse(args),definition=definitions.find(d=>d.definitionId===a.definitionId),allowed=!!definition&&permit.resources.some(r=>r.kind==='workspace'&&r.resourceId===a.workspaceRef&&r.access==='write');return {decision:allowed?'ALLOW':'DENY',reasonCodes:[allowed?'APPROVED_CHECK_MATCHED':'MCP_PIPELINE_DEFINITION_DENIED'],targetFacts:[{resourceId:a.workspaceRef,expectedHash:null}],policyVersion:'task-pipeline.v1'};},async execute({permit,operationId,args}){
       const a=pipelineStartArgs.parse(args),definition=definitions.find(d=>d.definitionId===a.definitionId);if(!definition)throw new ToolError('MCP_PIPELINE_DEFINITION_DENIED','not-sent');
       return storage.request('createPipeline',{permit,operationId,workspaceRef:a.workspaceRef,definition});
     }},

@@ -175,11 +175,12 @@ node scripts/dev-preview-proxy.mjs
 1. 页面左侧“新建项目”，输入需求并提交。
 2. 左下角 **更多 → 设置**，填写模型接入：
    - Provider：如 `deepseek`
+   - API 协议：下拉选择 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini 或 Ollama；DeepSeek 等兼容服务使用 Chat Completions，详见[协议与地址说明](../docs/model-api-protocols.md)
    - Endpoint：模型服务地址（必须 https，或本机回环 http）
-   - API Key：只保存在本机 `<dataRoot>/settings/model-secret.json`（0600）
+   - API Key：只保存在本机 `<dataRoot>/settings/model-secret.json`（0600）；本机 Ollama 可留空。变更 Provider、协议或地址后须填写对应接入的 Key
 3. 点“获取模型列表”，在“模型”下拉框选择；列表不可用时可选择“手动输入模型 ID”。已有配置打开设置时自动获取，支持刷新。
-4. 点“保存设置”，再点“测试连接”（测试已保存配置）。
-5. 保存后需重启服务（见第 8 节），启动日志出现 `model-runtime-attached` 后模型才会参与理解与计划。
+4. 可先点“测试连接”，检查当前表单中的接入，无需保存；随后点“保存设置”。
+5. 看到“已保存并生效”后，后续对话和新准备请求立即使用配置，无需重启。正在处理的请求／工具循环及已冻结Run角色继续沿用原配置。
 
 模型 Key 不会写入仓库或数据库，也不会回显。每台机器分别填写。
 

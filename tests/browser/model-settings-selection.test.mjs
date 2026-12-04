@@ -33,7 +33,7 @@ test('settings discovers unsaved provider models, persists only explicit choice,
   await expect(modelStatus(dialog)).toHaveText('已获取 2 个模型。');
   await model(dialog).selectOption('vendor-reasoner');
   assert.equal((await h.f.call('/settings/model')).body.configured,false);
-  await dialog.getByRole('button',{name:'保存设置',exact:true}).click();await expect(dialog.getByRole('status',{name:'设置操作状态'})).toContainText('重启服务后生效');
+  await dialog.getByRole('button',{name:'保存设置',exact:true}).click();await expect(dialog.getByRole('status',{name:'设置操作状态'})).toContainText('配置已保存');
   assert.equal((await h.f.call('/settings/model')).body.model,'vendor-reasoner');
   await expect(dialog.getByLabel('API Key',{exact:true})).toHaveValue('');
   assert.equal((await dialog.innerText()).includes('sk-local-browser-fixture'),false);
@@ -41,7 +41,7 @@ test('settings discovers unsaved provider models, persists only explicit choice,
   await dialog.getByRole('button',{name:'关闭设置',exact:true}).click();
   const reopened=await h.open();await expect(modelStatus(reopened)).toHaveText('已获取 2 个模型。');await expect(model(reopened)).toHaveValue('vendor-reasoner');
   assert.equal(h.requests.length,2);assert(h.requests.every(request=>request.url==='/v1/models'&&request.key==='Bearer sk-local-browser-fixture'));
-  const output='project/evidence/P0-06/development/model-selection';mkdirSync(output,{recursive:true});
+  const output=process.env.DEVMESH_MODEL_SCREENSHOTS??'project/evidence/P0-06/development/model-selection';mkdirSync(output,{recursive:true});
   await h.page.screenshot({path:output+'/settings-1440.png',fullPage:true});
   await h.page.setViewportSize({width:390,height:844});await expect(model(reopened)).toBeVisible();
   assert.equal(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -71,4 +71,25 @@ test('changing a connection or closing the dialog discards delayed discovery res
   await dialog.getByRole('button',{name:'关闭设置',exact:true}).click();const reopened=await h.open();release.resolve();await done.promise;
   await expect(model(reopened)).toHaveValue('deepseek-chat');await expect(modelStatus(reopened)).toContainText('获取此接入');
   await expect(model(reopened).locator('option',{hasText:'obsolete-model'})).toHaveCount(0);
+});
+
+test('API protocol dropdown persists a native protocol and supports keyless Ollama without replacing endpoint or model',options,async t=>{
+ const h=await harness(t,(request,response)=>{
+  response.setHeader('content-type','application/json');
+  if(request.url.endsWith('/api/tags')){assert.equal(request.headers.authorization,undefined);response.end(JSON.stringify({models:[{name:'qwen3:8b'}]}));}
+  else{assert.equal(request.headers['x-api-key'],'sk-local-browser-fixture');assert.equal(request.headers.authorization,undefined);response.end(JSON.stringify({data:[{id:'claude-fixture'}]}));}
+ });
+ const dialog=await h.open(),protocol=dialog.getByRole('combobox',{name:'API 协议',exact:true});
+ assert.deepEqual(await protocol.locator('option').allTextContents(),['OpenAI Chat Completions','OpenAI Responses','Anthropic Messages','Google Gemini','Ollama']);
+ await connect(dialog,h.endpoint);await protocol.selectOption('anthropic-messages');
+ await expect(dialog.getByLabel('Endpoint',{exact:true})).toHaveValue(h.endpoint);await expect(model(dialog)).toHaveValue('deepseek-chat');
+ await dialog.getByLabel('API Key',{exact:true}).fill('sk-local-browser-fixture');await dialog.getByRole('button',{name:'获取模型列表',exact:true}).click();await expect(modelStatus(dialog)).toContainText('已获取 1 个模型');await model(dialog).selectOption('claude-fixture');
+ await dialog.getByRole('button',{name:'保存设置',exact:true}).click();await expect(dialog.getByRole('status',{name:'设置操作状态'})).toContainText('已保存');
+ await dialog.getByRole('button',{name:'关闭设置',exact:true}).click();const reopened=await h.open();await expect(reopened.getByRole('combobox',{name:'API 协议',exact:true})).toHaveValue('anthropic-messages');await expect(modelStatus(reopened)).toContainText('已获取 1 个模型');
+ await reopened.getByRole('combobox',{name:'API 协议',exact:true}).selectOption('ollama');await expect(modelStatus(reopened)).toContainText('接入信息已变化');
+ await reopened.getByRole('button',{name:'获取模型列表',exact:true}).click();await expect(modelStatus(reopened)).toContainText('已获取 1 个模型');await model(reopened).selectOption('qwen3:8b');await reopened.getByRole('button',{name:'保存设置',exact:true}).click();await expect(reopened.getByRole('status',{name:'设置操作状态'})).toContainText('已保存');
+ const current=(await h.f.call('/settings/model')).body;assert.equal(current.protocol,'ollama');assert.equal(current.model,'qwen3:8b');assert.equal(current.hasApiKey,false);assert.equal(current.configured,true);
+ const output=process.env.DEVMESH_MODEL_SCREENSHOTS??'project/evidence/P0-06/development/model-protocols';mkdirSync(output,{recursive:true});
+ await h.page.screenshot({path:output+'/protocol-1440.png',fullPage:true});
+ await h.page.setViewportSize({width:390,height:844});await expect(reopened.getByRole('combobox',{name:'API 协议',exact:true})).toBeVisible();assert.equal(await h.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await h.page.screenshot({path:output+'/protocol-390.png',fullPage:true});
 });

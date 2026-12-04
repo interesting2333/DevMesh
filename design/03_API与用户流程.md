@@ -529,13 +529,16 @@ Provider可显式配置responseMode:sse；未配置仍用原JSON，冻结配置�
 
 ### 2026-11-16 工作台模型接入设置（P0-06 开发增量）
 
-- 入口：侧边栏底部“更多”→“设置”打开弹窗，字段为 Provider、Endpoint、模型 ID、API Key。
-- API：`GET /api/v1/settings/model` 返回 `{configured,providerId,endpoint,model,hasApiKey,updatedAt}`；`PUT /api/v1/settings/model` 保存；`POST /api/v1/settings/model:test` 测试连接。
-- 模型列表：`POST /api/v1/settings/model:models` 接收 `{providerId,endpoint,apiKey?}`，返回 `{ok,status,message,models}`，不要求先填写模型、不保存接入信息。服务端请求 `{endpoint}/models`，复用 Runtime 的模型 ID 校验，去重后最多返回 1000 项。未提交新 Key 时，仅同 Provider 和规范化 Endpoint 可使用已有 Key；不透传上游错误，6 秒超时、响应最多 1 MiB、禁止重定向。
+- 入口：侧边栏底部“更多”→“设置”打开弹窗，字段为 Provider、API 协议下拉、Endpoint、模型 ID、API Key。协议目录为 Chat Completions／Responses／Anthropic Messages／Gemini／Ollama；切换后保留已有地址与模型。
+- API：`GET /api/v1/settings/model` 返回 `{configured,providerId,protocol,endpoint,model,hasApiKey,updatedAt}`；`PUT /api/v1/settings/model` 保存并返回 `applied`／可选 `applicationMessage`；`POST /api/v1/settings/model:test` 接受当前连接表单，省略请求体时兼容测试已有配置。模型设置同步 POST 均返回200，主对话客户端与旧工作台均须接受；不能套用领域命令的202规则。
+- 模型列表：`POST /api/v1/settings/model:models` 接收 `{providerId,protocol?,endpoint,apiKey?}`，返回 `{ok,status,message,models}`，不要求先填写模型、不保存接入信息。按协议请求 `/models` 或 Ollama `/api/tags`，复用 Runtime 的 `modelId` 校验（兼容冒号／斜杠），去重后最多返回 1000 项；目录仍分页时明确提示。未提交新 Key 时，仅同 Provider、协议和规范化 Endpoint 可使用已有 Key，保存接口同样遵循此边界；Ollama 可无 Key。不透传上游错误，6 秒超时、响应最多 1 MiB、禁止重定向。
 - 安全：API Key 只写本机 0600 文件，不写数据库、不回显、不写日志；非法 Endpoint 返回 `MODEL_ENDPOINT_INVALID`，未配置测试返回 `MODEL_KEY_REQUIRED`。
-- 生效：保存后需重启；预览启动器读取设置并尝试接入 Runtime，失败回退无模型并记录。
-- UI 状态：保存成功显示“已保存。重启服务后生效。”；测试连接显示状态码分类，不显示密钥。
-- 模型交互：打开已配置接入时自动读取只读模型元数据，也可点击“获取模型列表”／“刷新列表”；下拉框保留当前配置，提供“手动输入模型 ID”。失败或空列表保留现有模型并开放手动输入，不预置服务商可用列表。修改 Provider／Endpoint／Key 或关闭弹窗会中止请求并使旧结果失效，迟到结果不得替换新列表；保存后清空页面密钥输入。
+- 生效：保存完整配置后平台立即选择默认 Provider，新对话处理和新准备派发使用新配置；在途处理与已冻结Run角色保持原配置。
+- UI 状态：应用成功显示“已保存并生效”，同步刷新主对话模型能力；应用失败单独说明，不能仅凭文件写入显示可用。测试按钮依据当前表单的接入信息及可复用密钥启用，无需先保存；连接测试显示HTTP、超时或网络分类，不显示密钥或上游正文。
+- 模型交互：打开已配置接入时自动读取只读模型元数据，也可点击“获取模型列表”／“刷新列表”；下拉框保留当前配置，提供“手动输入模型 ID”。失败或空列表保留现有模型并开放手动输入，不预置服务商可用列表。修改 Provider／协议／Endpoint／Key 或关闭弹窗会中止请求并使旧结果失效，迟到结果不得替换新列表；协议切换和保存后清空页面密钥输入。GET／PUT 返回所选 `protocol`；省略协议的旧配置按 `openai-completions` 兼容。
+- 对话选择：输入区底部增加紧凑模型按钮，与模式／发送并列，目录向上展开，支持搜索、刷新、选中标记及“跟随默认”；窄屏限制弹层宽度并允许工具栏换行。模型列表由当前已保存接入发现，失败保留当前选择并提供设置入口；只读或原发送待核实时禁用切换。
+- 接口与草稿：设置视图增加非秘密connectionRevision；conversationInput／conversationSummary增加可选modelSelection={model,connectionRevision}，null跟随默认。选择保存在IndexedDB草稿和原发送信封，不修改全局设置；刷新、附件上传和原键恢复不改变已固定选择。新消息先检查会话写权限、接入版本；旧版本返回409并提示重新选择。配置保存后刷新模型目录与能力，在途轮次不切换。
+- 明确拒绝恢复：收到MODEL_SELECTION_UNAVAILABLE说明本次消息未准入，将原发送信封保留为FAILED并解除草稿pending，正文／附件保持，刷新目录后允许重新选择及明确发送；网络未知或本机保存失败继续保留原pending，不换键重发。
 
 
 ### 工作台视觉规范落地（2026-11-17）
@@ -662,7 +665,9 @@ GET /api/v1/conversations/{id}/execution-details?sessionId=... 在会话ACL下�
 
 ## A2A 协作工作台增量（2026-12-01）
 
-主对话、原工作台和执行详情直接显示真实 A2A 摘要，展开为专家分工、协作过程、安全检查、恢复核对。普通助手／未派发／默认绑定／池选择分开显示；范围预检不计入实际安全拦截。按 Work 筛选、原 Task／Attempt／Trace ID 与提交依据可见，核对按钮仅创建原任务查询。
+2026-12-03 新增完整本地入口：通过scripts/local-a2a-adapter.mjs和可信部署JSON装配，tools/a2a-harness初始化隔离订单源码、存储与固定检查配方。原预览及用户数据保留。conversation-capabilities可返回orchestration=a2a，普通开发请求进入专业流程；按当前问题补充、方案审阅及原确认按钮继续，确认包含executionProfileHash。真实派发后才展示参与统计；静态部署探测不计入业务调用或测试。
+
+2026-12-04 交互修订：对话工作台将 A2A 过程集中在右侧执行详情的协作页，主对话保留消息、输入与必要方案确认，不重复插入过程卡片；原工作台保留协作入口。按业务工作分组展示专家分工、中文动作、当前状态、原失败原因与前置依赖，原操作／工作／执行尝试／端点／追踪标识仅在诊断折叠中显示。普通助手／未派发／默认绑定／池选择分开显示；范围预检不计入实际安全拦截。核对按钮仅创建原任务查询。失败原因来自原 Runtime／独立核验记录，原 Git 提交可展示为代码已保存，不能推断候选提交、核验通过或用户接受；最后一个模型响应不代表工作仍在进行。
 
 新增当前用户鉴权路由：GET /api/v1/runs/:runId/collaboration、team，POST/GET recovery-checks，POST operation-preflights（仅 PLAN_SCOPE），POST plans/:planRevision/execution-profile。协作快照采用有界缓存和主体／范围绑定游标；每页重新鉴权。现有 /events 以 eventSchema=collaboration.v1 协商额外变动帧，不改变旧业务事件序号或旧客户端严格结构。分页暂停自动替换快照，断线降级轮询；前端不负责赋予执行权限。
 

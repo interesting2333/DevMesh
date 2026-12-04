@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdirSync} from 'node:fs';
+import {modelSettingsPlatform,streamModelReply} from '../fixtures/model-settings-live.mjs';
+const {chromium,expect}=createRequire(new URL('../../templates/web-crud-v1/package.json',import.meta.url))('@playwright/test');
+test('composer model picker retains its draft and choice, sends the chosen model and fits a narrow screen',{timeout:120000},async t=>{
+ const f=await modelSettingsPlatform(t,(record,response)=>streamModelReply(record,response,'reply '+record.body.model));
+ await f.call('/settings/model',{providerId:'proxy',protocol:'openai-completions',endpoint:f.endpoint,model:'model-a',apiKey:'synthetic-picker-key'},'PUT');
+ const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHROMIUM_CHANNEL??'msedge',headless:true}),page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];page.on('pageerror',error=>errors.push(error.message));t.after(async()=>{await browser.close();assert.deepEqual(errors,[]);});
+ await page.goto(f.origin+'/api/v1/workbench/view');const input=page.getByRole('textbox',{name:'任务需求或补充说明'}),picker=page.getByRole('combobox',{name:'对话模型',exact:true});await expect(input).toBeEnabled();await input.fill('保留这段草稿');await picker.click();
+ const menu=page.getByRole('dialog',{name:'选择对话模型'});await expect(menu.getByRole('option',{name:'model-b',exact:true})).toBeVisible();await menu.getByRole('textbox',{name:'搜索模型'}).fill('model-b');await menu.getByRole('textbox',{name:'搜索模型'}).press('ArrowDown');await page.getByRole('option',{name:'model-b',exact:true}).press('Enter');
+ await expect(picker).toContainText('model-b');await expect(input).toHaveValue('保留这段草稿');
+ await page.reload();await expect(picker).toContainText('model-b');await expect(input).toHaveValue('保留这段草稿');await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByText('reply model-b',{exact:true})).toBeVisible();
+ assert.equal(f.records.filter(record=>record.body).at(-1).body.model,'model-b');assert.equal((await f.call('/settings/model')).body.model,'model-a');
+ await input.fill('接入变化仍保留草稿');await f.call('/settings/model',{providerId:'proxy',protocol:'openai-completions',endpoint:f.endpoint,model:'model-a',apiKey:'rotated-picker-key'},'PUT');const calls=f.records.filter(record=>record.body).length;
+ await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByText('模型接入已变化，本次消息未提交。正文和附件仍保留，请重新选择模型后发送。',{exact:true})).toBeVisible();await expect(input).toHaveValue('接入变化仍保留草稿');await expect(picker).toBeEnabled();assert.equal(f.records.filter(record=>record.body).length,calls);
+ await picker.click();await page.getByRole('option',{name:'model-b',exact:true}).click();await page.getByRole('button',{name:'发送',exact:true}).click();await expect(page.getByText('reply model-b',{exact:true})).toHaveCount(2);
+ const output='project/evidence/P0-06/development/composer-model';mkdirSync(output,{recursive:true});await picker.click();await page.screenshot({path:output+'/picker-1440.png',fullPage:true});await menu.getByRole('textbox',{name:'搜索模型'}).press('Escape');
+ await page.setViewportSize({width:390,height:844});await expect(picker).toBeVisible();await picker.click();await expect(menu).toBeVisible();const bounds=await menu.boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=390);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:output+'/picker-390.png',fullPage:true});
+});

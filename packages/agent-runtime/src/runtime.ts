@@ -7,7 +7,7 @@ import { canonical,StorageError } from '@devmesh/storage-sqlite';
 import type { SqliteStorage,ExecutionHostView,RuntimeToolView,RuntimeWorkspaceResult } from '@devmesh/storage-sqlite';
 import { SessionStore } from '@devmesh/blob-store';
 import type { LocalContentStore,WriteMeta } from '@devmesh/blob-store';
-import { ModelError,checkModelRequest,estimateTokens } from './provider.js';
+import { ModelError,checkModelRequest,estimateTokens,assistantMessage } from './provider.js';
 import type { ModelProvider,ModelRequest,ModelResponse,ChatMessage } from './provider.js';
 import { RoleRegistry } from './roles.js';
 import {ExecutionGrantLease} from './lease.js';
@@ -20,6 +20,7 @@ export type ExecutionClaim={endpointId:string;taskId:string;workerId:string;clai
 export type ToolResult={state:'SUCCEEDED'|'FAILED';value:unknown}|{state:'OUTCOME_UNKNOWN'};
 export interface RuntimeTool {
  name:string;description:string;schema:z.ZodType;effectClass:'READ'|'IDEMPOTENT_WRITE'|'NONIDEMPOTENT_WRITE';
+ stopOnFailure?:boolean;
  connection?:Record<string,unknown>;
  inputSchema?:Record<string,unknown>;
  execute(operationId:string,args:unknown,host:Readonly<ExecutionHostView>,signal:AbortSignal):Promise<ToolResult>;
@@ -28,6 +29,7 @@ export interface RuntimeTool {
 export type RuntimeOutcome={state:'completed';candidate:{artifactId:string;sha256:string;schemaId:string};sessionId:string}|{state:'failed'|'reconcile';code:string};
 /** Trusted application adapter, never supplied by a model or protocol request. */
 export interface RuntimeWorkspaceLifecycle {
+ close?():Promise<void>;
  readonly config:Readonly<{schemaVersion:'devmesh.managed-runtime.v1';runnerId:string}>;
  prepare(host:Readonly<ExecutionHostView>,signal:AbortSignal):Promise<Record<string,unknown>>;
  retain(host:Readonly<ExecutionHostView>,result:RuntimeWorkspaceResult,signal:AbortSignal):Promise<void>;
@@ -42,6 +44,7 @@ export class AgentRuntime {
   this.sessions=new SessionStore(content);this.roles=new RoleRegistry(providers);this.#tools=new Map();
   for(const t of tools){parseContract(opaqueKey,t.name);if(this.#tools.has(t.name))throw new Error('Duplicate tool name');this.#tools.set(t.name,Object.freeze({...t}));}
  }
+ validateRole(snapshot:unknown){const {role}=this.roles.resolve(snapshot);for(const name of role.allowedTools)if(!this.#tools.has(name))fail('TOOL_NOT_CONFIGURED');}
  async execute(claim:ExecutionClaim,signal=new AbortController().signal):Promise<RuntimeOutcome>{
   let trace;try{const task=await this.storage.request('getAcceptedTaskSnapshot',claim),operationId=(task as {history?:{parts?:{data?:{operationId?:string}}[]}[]}).history?.[0]?.parts?.[0]?.data?.operationId;if(operationId)trace=await this.storage.request('getTraceContext',{operationId});}catch{/* Diagnostic context is optional; execution still revalidates its claim. */}
   return trace?withTraceContext({...trace,asyncBoundary:true},()=>this.executeClaim(claim,signal),this.traceSink):this.executeClaim(claim,signal);
@@ -60,7 +63,9 @@ export class AgentRuntime {
    const session=await this.sessions.ensure(host.principalId,host.runId,host.attemptId);sessionId=session.sessionId;
    // An existing request may have reached the provider. Reconciliation owns resumption.
    if(session.lastStepNo)fail('RUNTIME_RESUME_REQUIRES_RECONCILIATION');
-    const frozen={provider:provider.config,role:host.roleSnapshot,promptHash:hash(prompt),toolSchemas:definitions.map(t=>({...t,effectClass:this.#tools.get(t.name)!.effectClass,connection:this.#tools.get(t.name)!.connection??null})),tokenLimit:this.tokenLimit,...(this.workspace?{workspace:this.workspace.config}:{})};
+    const connections=new Map<string,Record<string,unknown>>(),connectionSnapshots=new Map<string,unknown>();
+    const toolSchemas=definitions.map(t=>{const tool=this.#tools.get(t.name)!,connection=tool.connection??null,policy=tool.stopOnFailure?{stopOnFailure:true}:{};if(!connection)return {...t,effectClass:tool.effectClass,...policy,connection:null};let value=connection;if(connection.snapshot&&typeof connection.snapshot==='object'){const sha256=hash(connection.snapshot);connectionSnapshots.set(sha256,connection.snapshot);value={...connection,snapshot:{sha256}};}const sha256=hash(value);connections.set(sha256,value);return {...t,effectClass:tool.effectClass,...policy,connection:{sha256}};});
+    const frozen={provider:provider.config,role:host.roleSnapshot,promptHash:hash(prompt),toolSchemas,...(connections.size?{connections:[...connections].map(([sha256,value])=>({sha256,value}))}:{}),...(connectionSnapshots.size?{connectionSnapshots:[...connectionSnapshots].map(([sha256,value])=>({sha256,value}))}:{}),tokenLimit:this.tokenLimit,...(this.workspace?{workspace:this.workspace.config}:{})};
    const configHash=hash(frozen);
     const activation=await this.storage.request('beginRuntimeActivation',{...claim,activationId:host.activationId,principalId:host.principalId,sessionId,configHash,config:z.record(z.string(),z.json()).parse(frozen),maxSteps:role.maxSteps,tokenLimit:this.tokenLimit});started=true;
     if(activation.state!=='RUNNING')fail('RUNTIME_RESUME_REQUIRES_RECONCILIATION');
@@ -79,7 +84,7 @@ export class AgentRuntime {
     const history=await this.storage.request('listSessionMessages',{principalId:host.principalId,sessionId,limit:200});
     for(const m of history.messages){
      const body=await this.content.readText(host.principalId,{kind:'message',messageId:m.messageId});
-     if(m.kind==='assistant'){const response=JSON.parse(body) as ModelResponse;messages.push({role:'assistant',content:response.content,toolCalls:response.toolCalls});}
+     if(m.kind==='assistant'){const response=JSON.parse(body) as ModelResponse;messages.push(assistantMessage(response));}
      else if(m.kind==='tool-result'){messages.push({role:'tool',content:body,toolCallId:m.toolCallId!});}
      else if(m.kind!=='tool-call')messages.push({role:'user',content:body});
     }
@@ -118,6 +123,7 @@ export class AgentRuntime {
       if(result.state==='OUTCOME_UNKNOWN')fail('TOOL_OUTCOME_UNKNOWN');
       // On a disk failure after execute, retain SENT/UNKNOWN; never re-execute.
       try{await this.saveToolResult(host,operation,result);}catch{fail('TOOL_RESULT_PERSISTENCE_FAILED');}
+      if(result.state==='FAILED'&&tool.stopOnFailure)fail('TOOL_REPORTED_FAILURE');
      }
      continue;
     }

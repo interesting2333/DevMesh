@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { role,ids,opaqueKey,parseContract } from '@devmesh/contracts';
+import { role,ids,opaqueKey,modelId,parseContract } from '@devmesh/contracts';
 import { ModelError } from './provider.js';
 import type { ModelProvider } from './provider.js';
 export const roleSchemas:Readonly<Record<string,string>>=Object.freeze({product:'devmesh.requirements.v1',architect:'devmesh.architecture.v1',developer:'devmesh.development-result.v1',tester:'devmesh.test-result.v1'});
-export const roleConfigSchema=z.strictObject({role,revision:opaqueKey,provider:opaqueKey,model:opaqueKey,promptArtifactId:ids.artifact,outputSchemaId:opaqueKey,allowedTools:z.array(opaqueKey).max(128),maxSteps:z.number().int().min(1).max(200),contextLimitTokens:z.number().int().min(1024),outputReserveTokens:z.number().int().positive(),requestTimeoutMs:z.number().int().min(10).max(300000),maxReadOnlyRetries:z.number().int().min(0).max(5)}).superRefine((v,c)=>{if(v.outputSchemaId!==roleSchemas[v.role]||new Set(v.allowedTools).size!==v.allowedTools.length||v.outputReserveTokens>=v.contextLimitTokens)c.addIssue({code:'custom',message:'Role schema, tool names or context budget are incompatible'});});
+export const roleConfigSchema=z.strictObject({role,revision:opaqueKey,provider:opaqueKey,model:modelId,promptArtifactId:ids.artifact,outputSchemaId:opaqueKey,allowedTools:z.array(opaqueKey).max(128),maxSteps:z.number().int().min(1).max(200),contextLimitTokens:z.number().int().min(1024),outputReserveTokens:z.number().int().positive(),requestTimeoutMs:z.number().int().min(10).max(300000),maxReadOnlyRetries:z.number().int().min(0).max(5)}).superRefine((v,c)=>{if(v.outputSchemaId!==roleSchemas[v.role]||new Set(v.allowedTools).size!==v.allowedTools.length||v.outputReserveTokens>=v.contextLimitTokens)c.addIssue({code:'custom',message:'Role schema, tool names or context budget are incompatible'});});
 export type RoleConfig=z.output<typeof roleConfigSchema>;
 export class RoleRegistry {
  readonly #providers=new Map<string,ModelProvider>();

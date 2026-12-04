@@ -27,6 +27,8 @@ import type {ReleasePublicationConsumerOptions} from './publication-consumer.js'
 import {PreviewDatasetConsumer} from './dataset-consumer.js';
 import type {PreviewDatasetConsumerOptions} from './dataset-consumer.js';
 import {PreviewLifecycleConsumer} from './preview-consumer.js';
+import {LocalModelRuntime} from './model-settings.js';
+import {canonical,StorageError} from '@devmesh/storage-sqlite';
 import type {PreviewLifecycleConsumerOptions} from './preview-consumer.js';
 
 export { loadConfig, ConfigError } from './config.js';
@@ -118,6 +120,9 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{conv
     },'devmesh.storage');
   }}):undefined;
   if(storageFiber)await storageFiber;
+  const localModels=inputModule&&services?new LocalModelRuntime(runtimeConfig?.providers):undefined;
+  try{if(localModels&&inputModule&&services){const saved=await inputModule.createModelSettingsStore(join(services.local.dataRoot,'settings')).readForRuntime();if(saved)localModels.apply(saved);}}
+  catch(error){await storageFiber?.dispose();throw error;}
   const sockets = new Set<Socket>();
   let ready = false;
   let cleanupError: unknown;
@@ -132,10 +137,12 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{conv
   });
   let agents: ReturnType<typeof mountInternalAgents>|undefined;
   let consumer:RuntimeConsumer|undefined;
+  let ownedWorkspace:RuntimeWorkspaceLifecycle|undefined;
   let preparationAvailable=false;
   let preparationConsumer:PreparationConsumer|undefined;
   let conversationConsumer:import('@devmesh/agent-runtime').ConversationRuntime|undefined;
   let conversationProvider:import('@devmesh/agent-runtime').ModelProvider|undefined;
+  let configuredProviders:import('@devmesh/agent-runtime').ModelProvider[]=[];
   let scheduler:WorkflowScheduler|undefined;
   let recovery:RecoveryCoordinator|undefined;
   let a2aModule:typeof import('@devmesh/a2a-adapter')|undefined;
@@ -152,14 +159,38 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{conv
   catch(error){await storageFiber?.dispose();throw error;}
   if(config.inputApi&&services)services.directories=new LocalWorkbenchDirectories(services.local.storage,config.inputApi.workspaceRoots??[config.inputApi.repositoryRoot]);
   if(config.assistant?.enabled&&services?.directories){const commands=config.assistant.backend==='docker-development'?new DockerAssistantCommands(join(services.local.dataRoot,'assistant-workspaces'),config.assistant.imageDigest!,config.assistant.timeoutMs):undefined;await commands?.probe();services.assistant=new AssistantWorkspaces(join(services.local.dataRoot,'assistant-workspaces'),services.directories,commands);}
-  if(inputModule&&inputBaseline&&services){const {ConversationRuntime}=await import('@devmesh/agent-runtime');conversationConsumer=new ConversationRuntime(services.local.storage,services.content,{baseline:inputBaseline,assistant:options.conversationOrchestration==='a2a'?undefined:services.assistant,progress:update=>{if(inputApi?.enabled)inputApi.publishConversationProgress(update);},repositoryContext:async(principalId,conversationId)=>services!.assistant?{binding:(await services!.local.storage.request('getConversationSpaceContext',{principalId,conversationId})).binding}:services!.directories!.conversationContext(principalId,conversationId),provider:()=>conversationProvider,preparation:()=>!!preparationConsumer&&preparationAvailable,execution:()=>!!scheduler&&!!options.workspaceLifecycle,tokenLimit:runtimeConfig?.tokenLimit??100000});}
+  if(inputModule&&inputBaseline&&services){
+    const {ConversationRuntime}=await import('@devmesh/agent-runtime');
+    conversationConsumer=new ConversationRuntime(services.local.storage,services.content,{
+      baseline:inputBaseline,orchestration:options.conversationOrchestration,assistant:options.conversationOrchestration==='a2a'?undefined:services.assistant,
+      progress:update=>{if(inputApi?.enabled)inputApi.publishConversationProgress(update);},
+      repositoryContext:async(principalId,conversationId)=>services!.assistant?{binding:(await services!.local.storage.request('getConversationSpaceContext',{principalId,conversationId})).binding}:services!.directories!.conversationContext(principalId,conversationId),
+      provider:()=>localModels?.select()??conversationProvider,selectModel:selection=>localModels?.selectModel(selection),
+      resolveProvider:snapshot=>localModels?.resolve(snapshot)??configuredProviders.find(p=>canonical(p.config)===canonical(snapshot)),
+      preparation:()=>!!preparationConsumer&&preparationAvailable,execution:()=>!!scheduler&&!!options.workspaceLifecycle,tokenLimit:runtimeConfig?.tokenLimit??100000
+    });
+  }
   try{
     if(config.mcp&&services){
       const {createMcpSettings}=await import('@devmesh/mcp-tools');
       externalMcp=createMcpSettings(join(services.local.dataRoot,'settings'),services.local.storage,config.mcp.endpoints,undefined,
         ()=>config.runtime?mcp?.playwrightMcpCheckIds??[]:[]);
     }
-    if(inputModule&&inputBaseline&&services){const acceptor=acceptancePolicies?new ReleaseAcceptor(services.local.storage,services.content):undefined;inputApi=inputModule.mountInputApi(app,services.content,{enabled:true,baseline:inputBaseline,identityResolver:options.identityResolver,collaborationDiagnostics:()=>({state:telemetry?.state??'disabled',droppedSpans:telemetry?.dropped??0}),events:{...options.workbenchEvents,closeTimeoutMs:Math.min(options.workbenchEvents?.closeTimeoutMs??250,config.shutdownTimeoutMs)},previewGateway:options.previewGateway,previewPolicies,settingsRoot:join(services.local.dataRoot,'settings'),mcpSettings:externalMcp&&config.mcp?{...externalMcp,administrator:config.mcp.administrator,playwrightPreviewResultsDir:options.playwrightPreviewResultsDir,localPlaywright:options.localPlaywright}:undefined,directories:services.directories,assistant:services.assistant,conversations:conversationConsumer?{admission:()=>config.inputApi?.conversationAdmission!==false,capabilities:()=>conversationConsumer!.capabilities(),control:(principalId,conversationId,body,key)=>conversationConsumer!.control(principalId,conversationId,body,key)}:undefined,...(acceptor?{acceptance:{policies:acceptancePolicies!,commit:input=>acceptor.accept(input)}}:{})});}}
+    if(inputModule&&inputBaseline&&services){
+      const acceptor=acceptancePolicies?new ReleaseAcceptor(services.local.storage,services.content):undefined,settingsRoot=join(services.local.dataRoot,'settings');
+      inputApi=inputModule.mountInputApi(app,services.content,{
+        enabled:true,baseline:inputBaseline,identityResolver:options.identityResolver,applyModelSettings:value=>localModels!.apply(value),
+        collaborationDiagnostics:()=>({state:telemetry?.state??'disabled',droppedSpans:telemetry?.dropped??0}),
+        events:{...options.workbenchEvents,closeTimeoutMs:Math.min(options.workbenchEvents?.closeTimeoutMs??250,config.shutdownTimeoutMs)},previewGateway:options.previewGateway,previewPolicies,settingsRoot,
+        mcpSettings:externalMcp&&config.mcp?{...externalMcp,administrator:config.mcp.administrator,playwrightPreviewResultsDir:options.playwrightPreviewResultsDir,localPlaywright:options.localPlaywright}:undefined,
+        directories:services.directories,assistant:services.assistant,
+        conversations:conversationConsumer?{
+          admission:()=>config.inputApi?.conversationAdmission!==false,capabilities:()=>conversationConsumer!.capabilities(),
+          validateModelSelection:async selection=>{const saved=await inputModule.createModelSettingsStore(settingsRoot).getView();if(!saved.configured||saved.connectionRevision!==selection.connectionRevision||!localModels?.selectModel(selection))throw new StorageError('MODEL_SELECTION_UNAVAILABLE',409,'The selected model connection has changed');},
+          control:(principalId,conversationId,body,key)=>conversationConsumer!.control(principalId,conversationId,body,key)
+        }:undefined,...(acceptor?{acceptance:{policies:acceptancePolicies!,commit:input=>acceptor.accept(input)}}:{})
+      });
+    }}
   catch(error){await agents?.stop();await storageFiber?.dispose();throw error;}
   app.use((_request, response) => { response.status(404).json({ error: 'NOT_FOUND' }); });
   const server = createServer({ headersTimeout: 5000, requestTimeout: config.inputApi?35000:10000 }, app);
@@ -214,7 +245,7 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{conv
     mcp?.stopAdmission();
     externalMcp?.stopAdmission();
     const failures:unknown[]=[];
-    const actions=[()=>inputApi?.stop(),()=>conversationConsumer?.stop(),()=>previewLifecycle?.stop(),()=>previewDatasets?.stop(),()=>acceptancePreparation?.stop(),()=>releasePublication?.stop(),()=>acceptanceAbort?.stop(),()=>releaseExports?.stop(),()=>recovery?.stop(),()=>telemetry?.stop(),()=>scheduler?.stop(),()=>preparationConsumer?.stop(),()=>consumer?.stop(),()=>mcp?.close(),()=>externalMcp?.close(),()=>agents?.stop(),()=>fiber.dispose(),()=>storageFiber?.dispose()];
+    const actions=[()=>inputApi?.stop(),()=>conversationConsumer?.stop(),()=>previewLifecycle?.stop(),()=>previewDatasets?.stop(),()=>acceptancePreparation?.stop(),()=>releasePublication?.stop(),()=>acceptanceAbort?.stop(),()=>releaseExports?.stop(),()=>recovery?.stop(),()=>telemetry?.stop(),()=>scheduler?.stop(),()=>preparationConsumer?.stop(),()=>consumer?.stop(),()=>mcp?.close(),()=>externalMcp?.close(),()=>ownedWorkspace?.close?.(),()=>agents?.stop(),()=>fiber.dispose(),()=>storageFiber?.dispose()];
     for(const action of actions)try{await action();}catch(error){failures.push(error);}
     if(failures.length){server.closeAllConnections();for(const socket of sockets)socket.destroy();throw new AggregateError(failures,'Platform resource release failed');}
   }
@@ -242,20 +273,22 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{conv
     }
     if(services){recovery=new RecoveryCoordinator(services.local.storage);recovery.start();}
     if(runtimeConfig&&services&&runtimeModule){
-      const { DeepSeekProvider, AgentRuntime, RuntimeConsumer } = runtimeModule;
+      const { createModelProvider, AgentRuntime, RuntimeConsumer } = runtimeModule;
       const credentials=options.resolveCredential??a2aModule!.environmentCredentials();
-      const providers=runtimeConfig.providers.map(p=>new DeepSeekProvider(p,credentials));
+      const providers=runtimeConfig.providers.map(p=>createModelProvider(p,credentials));
+      configuredProviders=providers;
       const mainProvider=providers.find(p=>p.config.providerId===runtimeConfig.preparation?.productProviderId)??providers[0];
-      if(mainProvider&&await credentials(mainProvider.config.credentialRef))conversationProvider=mainProvider;
+      if(mainProvider&&(mainProvider.config.protocol==='ollama'||await credentials(mainProvider.config.credentialRef)))conversationProvider=mainProvider;
       const progress=inputApi?.enabled?inputApi.publishModelProgress:undefined;
-      const runtime=new AgentRuntime(services.local.storage,services.content,providers,[...(options.runtimeTools??[]),...(mcp?.tools??[]),...(externalTools??[])],runtimeConfig.tokenLimit,await options.workspaceLifecycle?.(services),progress,telemetry?.record);
-      if(recovery)recovery.reconcile=(attemptId,principalId,runId)=>runtime.reconcileAttempt(principalId,runId,attemptId);
+      ownedWorkspace=await options.workspaceLifecycle?.(services);
+      const runtime=new AgentRuntime(services.local.storage,services.content,providers,[...(options.runtimeTools??[]),...(mcp?.tools??[]),...(externalTools??[])],runtimeConfig.tokenLimit,ownedWorkspace,progress,telemetry?.record);
+      if(recovery)recovery.reconcile=async(attemptId,principalId,runId)=>{await runtime.reconcileAttempt(principalId,runId,attemptId);for(const method of ['settleUnstartedRuntimeFailure','settleKnownRuntimeFailure'] as const)try{await services!.local.storage.request(method,{principalId,runId,attemptId});break;}catch(error){if(!(error instanceof StorageError&&['RUNTIME_FAILURE_NOT_PROVEN','ATTEMPT_STATE_CONFLICT','RESOURCE_NOT_FOUND','FORBIDDEN'].includes(error.code)))throw error;}};
       const localEndpoints=config.a2a!.manifest.endpoints.filter(e=>e.hosting==='local'&&e.enabled);
       consumer=new RuntimeConsumer(services.local.storage,runtime,localEndpoints.map(e=>e.endpointId),'runtime.local');
       await consumer.start();
       if(options.scheduler){
         const {WorkflowScheduler}=await import('./scheduler.js');
-        scheduler=new WorkflowScheduler(services.local.storage,agents!.registry,credentials,{...options.scheduler,...(telemetry?{traceSink:telemetry.record}:{})});
+        scheduler=new WorkflowScheduler(services.local.storage,agents!.registry,credentials,{...options.scheduler,...(telemetry?{traceSink:telemetry.record}:{}),async planResources(candidate,signal,selection){const plan=await options.scheduler!.planResources(candidate,signal,selection);if(plan)runtime.validateRole(plan.roleSnapshot);return plan;}});
         scheduler.start();
       }
       const prep=runtimeConfig.preparation;
@@ -265,8 +298,10 @@ export async function startPlatform(config: Readonly<ServerConfig>,options:{conv
         const preparation=new PreparationRuntime(services.content,agents!.registry,credentials,{
           callerId:prep.callerId,workerId:'preparation.local',tokenLimit:runtimeConfig.tokenLimit,maxInputBytes:prep.maxInputBytes,maxOutputTokens:prep.maxOutputTokens,
           providers:{product:providers.find(p=>p.config.providerId===prep.productProviderId)!,architect:providers.find(p=>p.config.providerId===prep.architectProviderId)!},
-          available:async provider=>!!await credentials(provider.config.credentialRef),
+          selectProvider:()=>localModels?.select(),resolveProvider:hash=>localModels?.resolveProfile(hash),
+          available:async provider=>provider===localModels?.select()||provider.config.protocol==='ollama'||!!await credentials(provider.config.credentialRef),
            progress,
+          ...(config.a2a!.manifest.schemaVersion==='devmesh.agent-manifest.v2'?{expertPolicy:{selectionPolicyVersion:'configured-experts.v1',profiles:config.a2a!.manifest.capabilityProfiles.flatMap(profile=>{const endpoint=config.a2a!.manifest.endpoints.find(endpoint=>endpoint.endpointId===profile.endpointId&&endpoint.revision===profile.revision);return endpoint?.role?[{role:endpoint.role,executionProfileRef:profile.executionProfileRef,skills:endpoint.supportedSkills}]:[];})}}:{}),
           workspaceBootstrap:(principalId,runId,commit)=>services!.directories!.preparationBootstrap(principalId,runId,commit),
           ...(prep.bootstrapPaths.length?{bootstrap:{repositoryRoot:config.inputApi!.repositoryRoot,paths:prep.bootstrapPaths}}:{}),
         });

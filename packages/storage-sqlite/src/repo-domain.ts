@@ -30,8 +30,8 @@ export function createRepoDomain(db:DatabaseSync){
       const kind=i.toolName==='repo.commit'?'workspace':'projectRepository',resource=i.toolName==='repo.commit'?b.resourceId:b.projectResourceId;
       if(!p.resources.some(r=>r.kind===kind&&r.resourceId===resource&&r.access==='write'))fail('REPO_RESOURCE_DENIED',403);
       const w=get('SELECT definition_json FROM work_revisions WHERE run_id=? AND work_id=? AND revision=?',p.runId,p.workId,Number(h.host.work_revision));
-      const scope=(JSON.parse(String(w?.definition_json)) as {writeScope:string[]}).writeScope;
-      if(!scope.length)fail('REPO_WRITE_SCOPE_EMPTY',403);
+      const definition=JSON.parse(String(w?.definition_json)) as {writeScope:string[];completionChecks:{kind:string}[]},scope=definition.writeScope;
+      if(!scope.length&&!(i.toolName==='repo.commit'&&definition.completionChecks.some(check=>check.kind==='commit-resolved')))fail('REPO_WRITE_SCOPE_EMPTY',403);
       const time=new Date().toISOString();exec("INSERT INTO repo_operations VALUES(?,?,?,?,?,?,?,?,?,'SENT',NULL,NULL,?,?)",i.operationId,p.runId,p.attemptId,p.activationId,p.grantId,i.toolName,requestHash,canonical(request),canonical(scope),time,time);
       return {...view(required(i.operationId)),created:true};
     });},

@@ -32,7 +32,7 @@ export const conversationRequests={
  adoptConversationChange:z.strictObject({meta,changeId:ids.change,bodyHash:z.string().regex(/^[a-f0-9]{64}$/)}),
  prepareConversationAction:z.strictObject({...claim,action:z.record(z.string(),z.json())}),
  markConversationModelSent:z.strictObject({...claim,request:z.record(z.string(),z.json()),reservedTokens:z.number().int().positive(),tokenLimit:z.number().int().positive()}),
- saveConversationResponse:z.strictObject({...claim,response:conversationDecision}),
+ saveConversationResponse:z.strictObject({...claim,response:conversationDecision,rawResponse:z.record(z.string(),z.json()).optional()}),
  saveConversationInvalidResponse:z.strictObject({...claim,response:z.record(z.string(),z.json()),errorCode:opaqueKey}),
  completeConversationTurn:z.strictObject({...claim,state:conversationState,result:z.record(z.string(),z.json()).default({})}),
  failConversationTurn:z.strictObject({...claim,errorCode:opaqueKey,unknown:z.boolean()}),

@@ -47,12 +47,18 @@ interface RoleSnapshot {
 
 ### 2.0.1 模型接入设置与密钥边界
 
-工作台侧边栏底部“更多 → 设置”提供本机模型接入配置：Provider、Endpoint、模型 ID 与 API Key。保存写入 `<dataRoot>/settings/model.json`（非秘密）与 `model-secret.json`（文件权限 0600），密钥不进入数据库、不回显、不写日志；读取接口只返回“是否已保存密钥”。
+2026-12-02 对话增量：输入区可为会话选择模型，消息接收前检查会话写权限和接入版本；SQLite62 的 conversation_model_selections 按输入版本保存不可变选择，null跟随默认，旧消息继承会话选择或默认。Runtime以接收时的model／connectionRevision取得Provider，单轮及工具循环固定同一实例；新配置不替换已接收请求的地址或Key。过期选择的新请求返回409 MODEL_SELECTION_UNAVAILABLE，原键回执仍可查询，历史消息和Run快照不变。
 
-- **校验**：Endpoint 必须为 https；仅 loopback 主机允许 http；拒绝 URL 内凭据、query 与 fragment。Provider 与模型 ID 限安全字符。
-- **测试连接**：服务端使用已保存密钥请求 `GET {endpoint}/models`，6 秒超时；只返回状态分类，不返回密钥或响应正文。
-- **模型选择**：设置弹窗可请求接入服务的 `/models` 并下拉选择，或保留当前值、手动输入。模型 ID 与 Runtime 共用 `opaqueKey` 校验（1～128 字符，字母或数字开头，后续允许字母、数字、点、下划线、连字符），不把服务商所有模型都声明为已支持；选择不会自动保存或热切换。发现使用未保存的接入信息时不落盘；已有密钥仅复用于同 Provider 和规范化 Endpoint，地址变化必须提供新密钥。列表请求禁止重定向，6 秒超时、响应最多 1 MiB、返回最多 1000 个去重的有效 ID，不回显服务商错误正文或密钥。
-- **生效**：保存后需重启服务。预览启动器读取设置，构造 ModelProvider 与内置 Agent manifest，凭据解析只把 Key 交给 Provider；接入失败回退为无模型并记录，不伪造“已可用”。
+本机配置的Chat兼容接入使用显式reported身份策略，允许网关返回有界安全模型别名，成功决策的完整响应与model／resolvedModel写入已有raw_response_json供内部记录，用户接口不返回该原始响应。非终态分片可省略finish_reason；同流ID及实际模型仍须稳定，并且必须有明确终态和DONE。原严格Provider及历史快照保留原校验，不自动重发未知请求。
+
+工作台侧边栏底部“更多 → 设置”提供本机模型接入配置：Provider（接入名称）、API 协议下拉、Endpoint、模型 ID 与 API Key。协议提供 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini、Ollama 五项；前四项与 dsh 一致。协议目录与官方依据见 [模型 API 协议选择](../docs/model-api-protocols.md)。保存写入 `<dataRoot>/settings/model.json`（非秘密）与 `model-secret.json`（文件权限 0600），密钥不进入数据库、不回显、不写日志；读取接口只返回“是否已保存密钥”。
+
+- **校验**：Endpoint 必须为 https；仅 loopback 主机允许 http；拒绝 URL 内凭据、query 与 fragment。Provider 限安全字符；独立 `modelId` 校验允许 1～128 字符，字母／数字开头，后续允许字母、数字、点、下划线、连字符、冒号、斜杠，贯通 Runtime、准备配置和角色快照。
+- **测试连接**：服务端按当前表单协议请求只读模型目录（Ollama `/api/tags`，其余 `/models`），采用对应鉴权；无需先保存，省略请求体兼容测试已有配置。6 秒超时、禁止重定向、取消响应正文，只返回状态分类。成功只表示目录可连接。
+- **模型选择**：设置弹窗按协议请求模型目录并下拉选择，或保留当前值、手动输入；不把目录里的所有模型都声明为具备相同能力。发现不落盘；保存与发现均只在同 Provider、同协议和规范化 Endpoint 时复用已有密钥。Ollama 可以无 Key，不继承其他接入密钥。请求禁止重定向，6 秒超时、响应最多 1 MiB、返回最多 1000 个去重有效 ID；Anthropic／Gemini 请求最大单页，服务商仍返回后续页标识时明确提示目录不完整。不回显服务商错误正文或密钥。协议切换中止旧发现，不覆盖地址或模型。
+- **协议与兼容**：省略协议的旧文件／旧 API 继续按 Chat Completions 读取，不触发文件重写；显式协议贯通模型发现、连接测试和实际 Runtime。四种原生格式分别处理消息、工具与流终态；Ollama 原生流使用 NDJSON。Gemini 工具调用保留 thoughtSignature；Anthropic 使用 `text-json` 能力声明，依赖领域提示及最终结构验证。通用 Chat 不携带 DeepSeek 专属参数，DeepSeek 接入保持关闭思考的既有行为。
+- **工具续接**：Responses 使用 `store:false` 并请求 `reasoning.encrypted_content`；其原生输出顺序与 Gemini 的内容块、签名位置一并随完整响应持久化，Runtime／助手恢复工具历史时回传。协议状态禁止跨协议复用，不作为正文显示。Gemini 没有返回原生调用 ID 时，内部关联 ID 不回传为服务商 ID。本机无 Key 的 Ollama 仍可成为主对话与准备流程的 Provider，内部 A2A 身份认证保持独立。
+- **生效**：平台启动读取本机设置，保存后串行持久化并原子选择新默认 Provider，返回实际 `applied` 状态；首次启动没有模型也可保存后立即使用。每个 Provider 绑定独立凭据闭包。对话处理开始后，其理解及助手工具循环固定同一实例；新轮次和新准备派发选择最新默认模型，已派发准备按冻结 profileHash 找原实例。应用失败保留原内存接入，明确反馈“已保存但未应用”。重启后无法解析的历史实例明确阻塞，不把旧上下文发到新协议或新凭据。
 - **边界**：这是单机本地操作者设置，不是企业密钥托管；多用户管理员隔离、轮换与审计留待后续。运行中的 Run 不热切换模型，仍按配置调整流程暂停、审查后应用。
 
 ### 2.0.2 Preparation 接线
@@ -619,6 +625,14 @@ ConversationRuntime 的仓库上下文由受信任宿主 LocalWorkbenchDirectori
 
 ## A2A 专家池与受控执行增量（2026-12-01）
 
+2026-12-03 本地配方补全：a2a装配向会话明确暴露orchestration，并将开发意图路由到专业准备；普通讨论保持直接回答。architect的executionRequirements只描述技能，允许配置由宿主可信目录确定；目录与原请求一起冻结，Worker将计划与完整profile原子发布。旧请求省略目录继续原语义。运行时提示词经内部registerRuntimePrompt在当前项目owner权限下注册为不可变内容引用，role snapshot冻结提示词与配置。
+
+完整用户开发正文作为专业准备目标保留，不能使用主模型摘要替换已回答的默认值。调度前校验实际角色工具；共享MCP连接快照按hash只保存一次，仍冻结完整目录，避免重复快照超出Worker请求上限。模型设置仅对provider／协议／endpoint／model完全匹配的部署声明沿用上下文能力，换模型回到保守声明；保存配置或切模型不把其他模型的能力继承过去。工作区资源按Run、Work及本次预约生成有界唯一标识，跨运行与受控重做不复用旧分配。
+
+方案补全优先识别明确声明implementation.commit的最终集成，不因其他实施工作也有commit-resolved检查而改写其输出。最终集成可使用空writeScope分配工作区并创建无差异归档提交；空范围仍不授权文件修改，普通无提交检查的空范围开发分配继续拒绝。
+
 manifest v1 原形及 hash 语义保留；v2 允许同角色多个端点，显式默认绑定与 capabilityProfiles 随 Registry generation 原子提交。本地专家以稳定 agentKey 路由，历史身份不得复用。计划确认附 executionProfileHash；无 profile 继续默认绑定。调度用技能、输出、配置、健康、调用权限做硬筛选，按优先级、已提交的队列观测和端点 ID 稳定排序，不调用评分模型。先选人再做该配置的资源规划，准入重验投影，原子冻结选择、资源与派发；同角色单 Attempt／每 Run 两角色并发限制不变。
 
 repo.writeFile、repo.deleteFile、repo.commit、tests.start 提供只读 inspect，复用参数、绑定与路径检查；审计持久化后再次授权，再由原围栏和 CAS 执行。已有 operation 优先检查不可变请求，沿用原 query/reconcile。批准的目录前缀语义保留，不开放 glob。MCP 严格 v1 请求不增加客户端 preflightId。首期不覆盖任意 Shell 或独立远端工具的执行边界。
+
+本地完整流水线的pipeline.start同样执行固定定义／工作区写许可预检、持久审计和再次授权；缺少必需inspector或审计存储时关闭启动。Runner作业仍由原流水线Coordinator创建，不由报告查询创建。

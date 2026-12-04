@@ -54,8 +54,8 @@ export function createWorkspaceDomain(db:DatabaseSync){
       assertPermit(p,current,{kind:'workspace',resourceId:i.workspaceRef,access:'write'},Date.now());assertPermit(p,current,{kind:'projectRepository',resourceId:i.repositoryResourceId,access:'read'},Date.now());
       if((i.kind==='development'&&h!.role!=='developer')||(i.kind==='verification'&&h!.role!=='tester'))fail('WORKSPACE_ROLE_DENIED',403);
       const manifest=JSON.parse(String(h!.input_manifest_json)) as {codeCommit:string};if(manifest.codeCommit!==i.baseCommit)fail('WORKSPACE_BASE_CHANGED');const repo=repository(String(h!.project_id));if(repo.state!=='READY'||repo.resource_id!==i.repositoryResourceId)fail('MANAGED_REPOSITORY_UNAVAILABLE');
-      const work=get('SELECT definition_json FROM work_revisions WHERE run_id=? AND work_id=? AND revision=?',p.runId,p.workId,Number(h!.work_revision)),scope=parseContract(approvedWorkspaceScope,(JSON.parse(String(work?.definition_json)) as {writeScope:string[]}).writeScope),now=time();
-      if(i.kind==='development'&&!scope.length)fail('WORKSPACE_SCOPE_EMPTY',403);
+      const work=get('SELECT definition_json FROM work_revisions WHERE run_id=? AND work_id=? AND revision=?',p.runId,p.workId,Number(h!.work_revision)),definition=JSON.parse(String(work?.definition_json)) as {writeScope:string[];completionChecks:{kind:string}[]},scope=parseContract(approvedWorkspaceScope,definition.writeScope),now=time();
+      if(i.kind==='development'&&!scope.length&&!definition.completionChecks.some(check=>check.kind==='commit-resolved'))fail('WORKSPACE_SCOPE_EMPTY',403);
       exec("INSERT INTO workspace_allocations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'PREPARING',NULL,NULL,NULL,?,?)",i.workspaceRef,i.operationId,String(h!.project_id),p.runId,p.attemptId,p.activationId,p.grantId,i.runnerId,i.kind,i.baseCommit,canonical(scope),requestHash,now,now);return {...view(workspace(i.operationId)),created:true};
     });},
     getWorkspaceAllocation(i:WorkspaceInput<'getWorkspaceAllocation'>){const r=workspace(i.operationId);owned(r,i.permit);return view(r);},

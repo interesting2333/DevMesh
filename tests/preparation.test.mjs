@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {execFileSync,fork} from 'node:child_process';
 import {once} from 'node:events';
 import {readFileSync,writeFileSync} from 'node:fs';
@@ -8,12 +8,13 @@ import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
 import {TaskState,ListTasksRequest} from '../packages/a2a-adapter/node_modules/@a2a-js/sdk/dist/index.js';
-import {PreparationRuntime,ModelError,providerConfigSchema,readPreparationGitSource} from '../packages/agent-runtime/dist/index.mjs';
+import {PreparationRuntime,PreparationConsumer,ModelError,providerConfigSchema,readPreparationGitSource} from '../packages/agent-runtime/dist/index.mjs';
 import {mountInputApi} from '../packages/input-api/dist/index.mjs';
 import {understandingView,understandingOutput,answerQuestionsInput} from '../packages/contracts/dist/index.js';
 import {preparationClient} from '../packages/a2a-adapter/dist/index.mjs';
 import {callerId,credential,httpFixture,serviceToken} from './fixtures/a2a-data.mjs';
 import {meta,plan} from './fixtures/storage-data.mjs';
+import {canonical} from '../packages/storage-sqlite/dist/index.mjs';
 
 const repo=fileURLToPath(new URL('../',import.meta.url)),sourcePath='templates/web-crud-v1/template.json';
 const baseCommit=execFileSync('git',['rev-parse','HEAD'],{cwd:repo,encoding:'utf8'}).trim();
@@ -72,8 +73,48 @@ test('strict understanding and answers require distinct sources and unique quest
   assert.equal(answerQuestionsInput.safeParse({answers:[{...a,value:'🧪'.repeat(35000)}]}).success,false);
 });
 
+test('generated expert requirements are published with the plan and participate in its confirmation basis',timeout,async t=>{
+ const f=await fixture(t);f.options.expertPolicy={selectionPolicyVersion:'test.catalog.v1',profiles:[{role:'developer',executionProfileRef:'profile.developer',skills:['devmesh.work.developer']},{role:'tester',executionProfileRef:'profile.tester.api',skills:['test.api']},{role:'tester',executionProfileRef:'profile.tester.browser',skills:['test.browser']}]};
+ f.results.push(output(f.ref));await f.dispatch('UNDERSTAND');await f.execute('product');const draft=architect(1);draft.executionRequirements=[{workId:draft.planDraft.works[0].workId,requiredSkills:['devmesh.work.developer']}];f.results.push(draft);await f.dispatch('PLAN');f.options.expertPolicy={selectionPolicyVersion:'changed.after.dispatch',profiles:[{role:'developer',executionProfileRef:'unapproved.replacement',skills:[]}]};const applied=await f.execute('architect');assert.ok(applied.planRevision,JSON.stringify(applied));
+ const profile=await f.storage.request('getPlanExecutionProfile',{runId:f.runId,planRevision:applied.planRevision});assert.equal(profile.selectionPolicyVersion,'test.catalog.v1');assert.equal(profile.works.length,f.sql('SELECT count(*) n FROM plan_works WHERE run_id=?',f.runId)[0].n);assert.deepEqual(profile.works.find(work=>work.workId===draft.planDraft.works[0].workId).requiredSkills,['devmesh.work.developer']);
+ const review=await f.call('/runs/'+f.runId+'/plans');assert.equal(review.body.executionProfile.profileHash,profile.profileHash);
+});
+
+test('implementation commit checks do not replace the explicitly declared final integration output',timeout,async t=>{
+ const f=await fixture(t);f.results.push(output(f.ref));await f.dispatch('UNDERSTAND');await f.execute('product');
+ const value=architect(1),implementation=value.planDraft.works[0];implementation.outputSpec=[{slot:'implementation.partial',schemaId:'devmesh.development-result.v1'}];implementation.completionChecks=[{kind:'commit-resolved',outputSlot:'implementation.partial'}];
+ value.planDraft.works.push({...structuredClone(implementation),workId:'work_final_integration',goal:'Archive the final integration',writeScope:[],inputRefs:[{kind:'output',workId:implementation.workId,outputSlot:'implementation.partial'}],outputSpec:[{slot:'implementation.commit',schemaId:'devmesh.development-result.v1'}],completionChecks:[{kind:'commit-resolved',outputSlot:'implementation.commit'}],dependencies:[{workId:implementation.workId,requiredOutcome:'success'}]});
+ f.results.push(value);await f.dispatch('PLAN');const applied=await f.execute('architect');assert.equal(applied.planRevision,1,JSON.stringify(applied));const review=(await f.call('/runs/'+f.runId+'/plans')).body;
+ assert.deepEqual(review.plan.works[0].outputSpec,implementation.outputSpec);assert.deepEqual(review.plan.works.find(work=>work.role==='tester').dependencies,[{workId:'work_final_integration',requiredOutcome:'success'}]);assert.deepEqual(review.issues,[]);
+});
+
+test('an unreserved context limit becomes a visible preparation failure without a model call or repeated dispatch',timeout,async t=>{
+ const f=await fixture(t),limited={...f.options.providers.product,config:{...config,capabilities:{...config.capabilities,contextTokens:4096}}},runtime=new PreparationRuntime(f.content,f.registry,credential,{...f.options,providers:{product:limited,architect:limited}}),consumer=new PreparationConsumer(runtime,['builtin.product']);
+ await f.registry.checkHealth(f.manifest,credential);await consumer.start();
+ try{let jobs;for(let n=0;n<100;n++){jobs=(await f.understand()).body.jobs;if(jobs.some(job=>job.state==='FAILED'))break;await new Promise(resolve=>setTimeout(resolve,50));}assert.equal(jobs[0].state,'FAILED');assert.equal(jobs[0].errorCode,'PREPARATION_INPUT_LIMIT');assert.equal(f.sql('SELECT count(*) n FROM preparation_attempts')[0].n,0);assert.equal(f.calls.length,0);}finally{await consumer.stop();}
+});
+
+test('a failed expert profile write rolls back plan publication and runtime prompts keep owner and immutable content boundaries',timeout,async t=>{
+ const f=await fixture(t);f.options.expertPolicy={selectionPolicyVersion:'test.catalog.v1',profiles:[{role:'developer',executionProfileRef:'profile.developer',skills:[]},{role:'tester',executionProfileRef:'profile.tester',skills:[]}]};
+ const body=await f.content.putText(meta(f.runId),{kind:'content'},'Frozen role instructions');const input={principalId:'user_1',runId:f.runId,role:'developer',contentHash:body.expectedHash},first=await f.storage.request('registerRuntimePrompt',input);assert.deepEqual(await f.storage.request('registerRuntimePrompt',input),first);assert.equal(await f.content.readText('user_1',{kind:'artifact',artifactId:first.artifactId}),'Frozen role instructions');await assert.rejects(f.storage.request('registerRuntimePrompt',{...input,principalId:'other_1'}));
+ f.results.push(output(f.ref));await f.dispatch('UNDERSTAND');await f.execute('product');const draft=architect(1);draft.executionRequirements=[{workId:draft.planDraft.works[0].workId,requiredSkills:['devmesh.work.developer']}];f.results.push(draft);await f.dispatch('PLAN');f.sql("CREATE TRIGGER fail_profile_publication BEFORE INSERT ON plan_execution_profiles BEGIN SELECT RAISE(ABORT,'injected profile storage failure'); END");const result=await f.execute('architect');assert.ok(result.errorCode);assert.equal(f.sql('SELECT count(*) n FROM plan_revisions WHERE run_id=?',f.runId)[0].n,0);assert.equal(f.sql('SELECT count(*) n FROM plan_execution_profiles WHERE run_id=?',f.runId)[0].n,0);
+});
+
 test('workspace bootstrap selection overrides global paths and registers committed material in actual preparation',timeout,async t=>{
  let blockBootstrap=false;const f=await fixture(t),requested=[],runtime=new PreparationRuntime(f.content,f.registry,credential,{...f.options,bootstrap:{repositoryRoot:repo,paths:['does-not-exist.md']},workspaceBootstrap:async(principalId,runId,commit)=>{if(blockBootstrap)throw Error('External directory is unavailable after dispatch');requested.push({principalId,runId,commit});return {repositoryRoot:repo,paths:[sourcePath]};}}),job=(await f.storage.request('listPreparationJobs',{})).find(j=>j.runId===f.runId&&j.purpose==='UNDERSTAND');await f.registry.checkHealth(f.manifest,credential);await runtime.dispatch(job,f.signal);const context=await f.storage.request('getPreparationContext',{principalId:'user_1',jobId:job.jobId});assert.deepEqual(requested,[{principalId:'user_1',runId:f.runId,commit:baseCommit}]);assert(context.sources.some(s=>s.label==='git:'+sourcePath));assert.equal(context.sources.some(s=>s.label.includes('does-not-exist')),false);blockBootstrap=true;await runtime.dispatch({...job,state:'DISPATCHED'},f.signal);assert.equal(requested.length,1);
+});
+
+test('new preparation dispatch selects the latest default while an admitted task resolves its original Provider',timeout,async t=>{
+ const f=await fixture(t),calls=[];
+ const first={config:{...config,credentialRef:'key.old'},complete:async()=>{calls.push('old');return response(output(f.ref));}},next={config:{...config,model:'next-model',credentialRef:'key.new'},complete:async()=>{calls.push('new');return {...response(architect(1)),model:'next-model'};}};
+ const profiles=new Map([first,next].map(provider=>[createHash('sha256').update(canonical(provider.config)).digest('hex'),provider]));
+ let selected=first;
+ const runtime=new PreparationRuntime(f.content,f.registry,credential,{...f.options,selectProvider:()=>selected,resolveProvider:hash=>profiles.get(hash)});
+ await f.registry.checkHealth(f.manifest,credential);const jobs=await f.storage.request('listPreparationJobs',{});
+ await runtime.dispatch(jobs.find(job=>job.runId===f.runId&&job.purpose==='UNDERSTAND'),f.signal);selected=next;
+ assert.equal((await runtime.execute(await f.claim('product'),f.signal)).requirementRevision,1);
+ const planJobs=await f.storage.request('listPreparationJobs',{});await runtime.dispatch(planJobs.find(job=>job.runId===f.runId&&job.purpose==='PLAN'),f.signal);
+ assert.equal((await runtime.execute(await f.claim('architect'),f.signal)).planRevision,1);assert.deepEqual(calls,['old','new']);
 });
 
 test('official A2A prepares sourced understanding and a draft with no automatic execution',timeout,async t=>{

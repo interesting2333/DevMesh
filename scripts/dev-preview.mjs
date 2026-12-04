@@ -29,27 +29,28 @@ const localPlaywright = config.inputApi && config.mcp ? await createLocalPlaywri
   settingsFile: join(config.storage?.dataRoot ?? '.devmesh-data/control', 'settings', 'playwright-mcp.json')
 }) : undefined;
 let platform;
-if (saved) {
+{
   try {
     const runtime = {
       providers: [{
-        providerId: saved.settings.providerId,
-        endpoint: saved.settings.endpoint,
-        model: saved.settings.model,
+        providerId: saved?.settings.providerId??'local.default',
+        protocol: saved?.settings.protocol??'openai-completions',
+        endpoint: saved?.settings.endpoint??'https://api.deepseek.com',
+        model: saved?.settings.model??'deepseek-chat',
         credentialRef: 'models.local',
         responseMode: 'sse',
         connectTimeoutMs: 120000,
         requestTimeoutMs: 300000,
         capabilities: {
           revision: 'operator-declared.v1', contextTokens: 32768, maxOutputTokens: 4096, toolCalls: true,
-          structuredOutput: 'json-object', tokenCounting: 'utf8-conservative-v1', reasoningMode: 'disabled', verification: 'DECLARED'
+          structuredOutput: saved?.settings.protocol==='anthropic-messages'?'text-json':'json-object', tokenCounting: 'utf8-conservative-v1', reasoningMode: 'disabled', verification: 'DECLARED'
         }
       }],
       tokenLimit: 200000,
       preparation: {
         callerId: 'orchestrator',
-        productProviderId: saved.settings.providerId,
-        architectProviderId: saved.settings.providerId,
+        productProviderId: saved?.settings.providerId??'local.default',
+        architectProviderId: saved?.settings.providerId??'local.default',
         maxInputBytes: 200000,
         maxOutputTokens: 4096,
         bootstrapPaths: []
@@ -66,12 +67,12 @@ if (saved) {
       playwrightPreviewResultsDir,
       localPlaywright,
       resolveCredential: async reference => {
-        if (reference === 'models.local') return saved.apiKey;
+        if (reference === 'models.local') return saved?.apiKey;
         if (reference === 'internal.service') return 'local-internal-service';
         return undefined;
       }
     });
-    process.stdout.write(JSON.stringify({ event: 'model-runtime-attached', providerId: saved.settings.providerId, model: saved.settings.model }) + '\n');
+    process.stdout.write(JSON.stringify({ event: saved?'model-runtime-attached':'model-settings-ready', providerId: saved?.settings.providerId??null, model: saved?.settings.model??null }) + '\n');
   } catch (error) {
     process.stderr.write(JSON.stringify({ event: 'model-runtime-failed', code: error?.code ?? 'RUNTIME_ATTACH_FAILED', message: String(error?.message ?? error) }) + '\n');
   }

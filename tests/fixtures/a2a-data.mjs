@@ -31,6 +31,7 @@ export async function prepareDispatch(f,registry,roleConfig={},options={}){
   const p=receipt.result,draft=plan(),req=requirements();
   if(options.scheduled){const [dev,tester]=draft.works;dev.inputRefs=[];Object.assign(tester,{inputRefs:[{kind:'output',workId:dev.workId,outputSlot:dev.outputSpec[0].slot}],dependencies:[{workId:dev.workId,requiredOutcome:'success'}],outputSpec:[{slot:'verification.report',schemaId:'devmesh.test-result.v1'}],completionChecks:[{kind:'required-tests-pass',checkId:'check_required'}]});}
   if(options.writeScope)draft.works.find(w=>w.role==='developer').writeScope=[...options.writeScope];
+  options.configureDraft?.(draft);
   const content=await f.content.putJson(meta(),{kind:'content'},draft);
  const publication=await f.storage.request('publishPlan',{meta:meta(p.runId),runId:p.runId,ifMatch:'"r1"',requirementRevision:1,planRevision:1,requirements:req,plan:draft,planContentHash:content.expectedHash});
  let profile;

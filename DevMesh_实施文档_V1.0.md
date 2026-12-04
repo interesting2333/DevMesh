@@ -791,6 +791,10 @@ P1-08的2.3接入task页面：下一目标切换、类型／标题／正文及�
 
 ### 2026-11-16 P0-06 本机模型接入设置（离线开发增量）
 
+2026-12-02 保存即用修复：真实模型目录返回200及9项，主对话页面曾按领域命令202规则拒绝同步设置POST，导致目录和连接测试误报失败；现已修正。测试连接可用未保存表单，模型目录及测试仍为只读；保存完整配置后平台立即选择新默认Provider，首次启动无模型也无需重启。每个Provider持有独立凭据，单轮理解／助手工具循环固定原实例，新轮次与新准备派发使用新默认；已派发准备与Run角色不改写。主对话刷新模型能力并显示实际应用结果。此段取代历史的模型设置“保存后重启”要求；开发证据见 `project/evidence/P0-06/model-settings-live-development-review.md`，正式工作包／门槛不变。
+
+2026-12-02 增量：API 协议采用固定下拉目录，提供 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini、Ollama 五项；服务商名称独立，旧配置缺省协议沿用 Chat Completions。协议贯通保存、目录发现、连接测试和 Runtime 的 JSON／SSE／NDJSON 请求与完整工具续接；Responses 加密上下文和 Gemini 签名按原输出顺序持久化。Key 仅限同 Provider／协议／地址复用，本机 Ollama 可无 Key。模型 ID 校验允许冒号／斜杠并贯通准备与角色快照，无数据库迁移；保存后重启生效。官方依据、开发验证与未执行的真实服务联调见 `docs/model-api-protocols.md` 和 `project/evidence/P0-06/model-protocols-development-review.md`，不据此推进正式工作包和阶段门槛。
+
 2026-11-17 增量：模型设置支持从接入服务读取模型列表、下拉选择、刷新及手动输入；新增受保护 `POST /api/v1/settings/model:models`，接受未保存的 Provider／Endpoint／Key，不先保存或自动应用。已保存密钥仅复用于原 Provider 和规范化 Endpoint；请求6秒超时、响应1 MiB上限、最多1000个去重有效ID、禁止重定向及上游错误透传。模型命名沿用 Runtime 校验。接入变化／弹窗关闭后丢弃迟到列表。验证与截图见 `project/evidence/P0-06/model-selection-development-review.md`；正式 P0-06 和 G0～G4 状态不变。
 
 2026-11-16：工作台侧边栏“更多→设置”增加模型接入配置；新增 `GET/PUT /api/v1/settings/model` 与 `POST /api/v1/settings/model:test`。Provider、Endpoint、模型 ID 与 API Key 保存到本机 `<dataRoot>/settings`；Key 仅写 0600 文件，响应与错误不回显。Endpoint 必须 https（loopback 可 http），拒绝 URL 凭据/query/hash。保存后需重启；预览启动器尝试接入 Runtime，失败回退无模型。HTTP 测试 2/2、浏览器设置弹窗测试 1/1。未使用真实 DeepSeek Key 调用；正式 P0-06 仍 IN_PROGRESS，G0～G4 不变。
@@ -891,6 +895,14 @@ P1-08 子项 connect-assistant-execution-details：以已保存助手日记构�
 
 P1-08 子项 simplify-assistant-result-history 将历史选择集中到五个页签上方。读取接口从原始输入和已保存成果生成需求摘要及上次成果入口。开发复核与实际验收依据记录在项目台账。
 
+## 对话模型选择与网关兼容增量（2026-12-02）
+
+P0-06／P1-08 的 implement-model-settings 补充输入区模型选择、草稿及原请求冻结，SQLite62 独立表保存输入版本对应选择，P0-04补充升级回滚／重复升级验证。按会话选择不修改全局默认，过期接入拒绝新消息，已接收回执可原键恢复。主模型兼容网关省略非终态finish_reason和模型别名，保留完整结束及实际模型记录。新增开发证据 project/evidence/P0-06/composer-model-development-review.md；Codex负责本轮开发与同人自查，真实生成只使用新验证会话，不重发用户历史未知请求。正式父工作包及G0～G4不据此提升。
+
 ## A2A 四项能力开发增量（2026-12-01）
 
 用户专项授权以 P1-03 为父包实施 A2A 四项能力，优先让前端呈现真实动作。新增专家池与按能力调度、原任务恢复核对、业务关系／可选诊断追踪及任务级工具预检审计；主对话、工作台、协作详情显示实际专家、Task、工具、成果、安全拒绝及核对记录。旧默认绑定、原授权、同角色单 Attempt、每 Run 两角色和未知结果控制不变。方案及接入见 docs/DevMesh_A2A四项能力实施文档.md、docs/DevMesh_A2A工作台展示与接入说明.md；原始开发证据见 project/evidence/P1-03/a2a-collaboration-development/。本地开发增量不替代真实模型、Linux Runner、独立远端、正式工作包和阶段验收。
+
+### 本地可执行装配补全（2026-12-03）
+
+同一变更增加 scripts/local-a2a-adapter.mjs 与 tools/a2a-harness：连接保存的真实模型、v2 专家目录、受控 Git／MCP、固定摘要检查镜像、gVisor、独立挂载配额和原作业质量收集；后台以原 Attempt 身份进行独立 WorkVerifier 核验。方案准备冻结专家目录，宿主将声明技能转换为可信配置范围，计划与要求一起提交或回滚；A2A 对话的开发请求进入专业准备链。原用户计划只生成到待确认，不擅自确认。独立订单示例运行、失败与实际证据见 project/evidence/P1-03/a2a-local-runtime-development/实施与验证记录.md，正式父包和阶段门槛保持。

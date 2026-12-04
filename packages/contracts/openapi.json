@@ -25413,6 +25413,32 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "failure": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                    },
+                    "stage": {
+                      "type": "string",
+                      "enum": [
+                        "execution",
+                        "verification",
+                        "dispatch"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "stage"
+                  ],
+                  "additionalProperties": false
+                },
+                "savedCommit": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{40}$"
                 }
               },
               "required": [
@@ -26122,6 +26148,32 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "failure": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                    },
+                    "stage": {
+                      "type": "string",
+                      "enum": [
+                        "execution",
+                        "verification",
+                        "dispatch"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "stage"
+                  ],
+                  "additionalProperties": false
+                },
+                "savedCommit": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{40}$"
                 }
               },
               "required": [
@@ -29982,6 +30034,31 @@
               "PLAN"
             ]
           },
+          "modelSelection": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+                  },
+                  "connectionRevision": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "required": [
+                  "model",
+                  "connectionRevision"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "observedPlan": {
             "type": "object",
             "properties": {
@@ -30101,6 +30178,31 @@
                 "enum": [
                   "EXECUTE",
                   "PLAN"
+                ]
+              },
+              "modelSelection": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "model": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+                      },
+                      "connectionRevision": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "connectionRevision"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "state": {
@@ -30366,6 +30468,13 @@
           "execution": {
             "type": "boolean"
           },
+          "orchestration": {
+            "type": "string",
+            "enum": [
+              "assistant",
+              "a2a"
+            ]
+          },
           "assistant": {
             "type": "object",
             "properties": {
@@ -30470,6 +30579,31 @@
                   "enum": [
                     "EXECUTE",
                     "PLAN"
+                  ]
+                },
+                "modelSelection": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "model": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+                        },
+                        "connectionRevision": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                        }
+                      },
+                      "required": [
+                        "model",
+                        "connectionRevision"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "state": {
@@ -44496,6 +44630,32 @@
                   "gaps"
                 ],
                 "additionalProperties": false
+              },
+              "executionRequirements": {
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "workId": {
+                      "type": "string",
+                      "pattern": "^work_[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
+                    },
+                    "requiredSkills": {
+                      "maxItems": 64,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "workId",
+                    "requiredSkills"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -45453,6 +45613,32 @@
               "gaps"
             ],
             "additionalProperties": false
+          },
+          "executionRequirements": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "workId": {
+                  "type": "string",
+                  "pattern": "^work_[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
+                },
+                "requiredSkills": {
+                  "maxItems": 64,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                }
+              },
+              "required": [
+                "workId",
+                "requiredSkills"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -47132,6 +47318,7 @@
                   "LIMIT_EXCEEDED",
                   "OUTCOME_UNKNOWN",
                   "SERVICE_UNAVAILABLE",
+                  "MODEL_SELECTION_UNAVAILABLE",
                   "PLAN_INVALID",
                   "PLAN_ALREADY_CONFIRMED",
                   "RUN_TERMINAL",

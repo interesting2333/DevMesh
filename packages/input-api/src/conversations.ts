@@ -8,6 +8,7 @@ import type {OperationResult} from '@devmesh/storage-sqlite';
 import type {Identity} from './index.js';
 export interface ConversationAccess {
  admission?:()=>boolean;
+ validateModelSelection?:(selection:NonNullable<z.output<typeof conversationInput>['modelSelection']>)=>Promise<void>;
  capabilities():z.output<typeof conversationCapabilities>;
  control(principalId:string,conversationId:string,body:z.output<typeof conversationControl>,key:string):Promise<OperationResult>;
 }
@@ -21,7 +22,14 @@ export function mountConversationRoutes(router:Router,content:LocalContentStore,
  router.post('/conversations',route(async(req,res,identity)=>{intake();const bodyValue=parseContract(conversationCreate,body(req)),meta={principalId:identity.principalId,scopeId:'conversations.create',idempotencyKey:key(req)},original=await content.storage.request('lookupOperation',meta);let binding,spaceRevision;if(!original){const listed=await content.storage.request('listWorkbenchSpaces',{principalId:identity.principalId}),space=await content.storage.request('getWorkbenchSpace',{principalId:identity.principalId,spaceId:bodyValue.spaceId??listed.legacySpaceId});spaceRevision=space.revision;if(space.directory){if(!directories)throw new StorageError('WORKBENCH_DIRECTORY_UNAVAILABLE',409,'Directory backend is unavailable');binding=await directories.inspect(space.directory.path);}else binding=null;}res.status(201).json(await content.storage.request('createConversation',{meta,body:bodyValue,...(binding===undefined?{}:{binding}),...(spaceRevision===undefined?{}:{spaceRevision})}));}));
  router.get('/conversations',route(async(req,res,identity)=>{const q=parseContract(z.strictObject({spaceId:opaqueKey.optional(),query:z.string().max(80).optional(),before:z.string().max(200).optional(),limit:z.coerce.number().int().min(1).max(100).default(30)}),req.query);res.json(await content.storage.request('listConversations',{principalId:identity.principalId,...q}));}));
  router.get('/conversations/:conversationId',route(async(req,res,identity)=>{const q=parseContract(z.strictObject({afterSeq:z.coerce.number().int().min(0).default(0),limit:z.coerce.number().int().min(1).max(100).default(50)}),req.query);res.json(await content.storage.request('getConversation',{principalId:identity.principalId,conversationId:readId(req),...q}));}));
- router.post('/conversations/:conversationId/messages',route(async(req,res,identity)=>{intake();const id=readId(req);res.status(202).json(await content.storage.request('appendConversationMessage',{meta:{principalId:identity.principalId,scopeId:id,idempotencyKey:key(req)},conversationId:id,body:parseContract(conversationInput,body(req))}));}));
+ router.post('/conversations/:conversationId/messages',route(async(req,res,identity)=>{
+  intake();const id=readId(req),input=parseContract(conversationInput,body(req)),meta={principalId:identity.principalId,scopeId:id,idempotencyKey:key(req)};
+  const view=await content.storage.request('getConversation',{principalId:identity.principalId,conversationId:id,limit:1});if(!view.canWrite)throw new StorageError('FORBIDDEN',403,'Conversation is read only');
+  const original=await content.storage.request('lookupOperation',meta);
+  const selection=input.modelSelection===undefined?view.conversation.modelSelection:input.modelSelection;
+  if(!original&&selection){if(!access?.validateModelSelection)throw new StorageError('MODEL_SELECTION_UNAVAILABLE',409,'Model selection is unavailable');await access.validateModelSelection(selection);}
+  res.status(202).json(await content.storage.request('appendConversationMessage',{meta,conversationId:id,body:input}));
+ }));
  router.post('/conversations/:conversationId/control',route(async(req,res,identity)=>{if(!access)throw new StorageError('SERVICE_UNAVAILABLE',503,'Conversation Runtime is unavailable');res.status(202).json(await access.control(identity.principalId,readId(req),parseContract(conversationControl,body(req)),key(req)));}));
  router.post('/conversations/:conversationId/rename',route(async(req,res,identity)=>{const id=readId(req);res.status(202).json(await content.storage.request('renameConversation',{meta:{principalId:identity.principalId,scopeId:id,idempotencyKey:key(req)},conversationId:id,body:parseContract(conversationRename,body(req))}));}));
  router.get('/conversations/:conversationId/deletion-state',route(async(req,res,identity)=>{res.json(parseContract(conversationDeletionState,await content.storage.request('getConversationDeletionState',{principalId:identity.principalId,conversationId:readId(req)})));}));

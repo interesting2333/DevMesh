@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { opaqueKey, role, revision, sha256, timestamp, workDelegation } from '@devmesh/contracts';
+import { ids,opaqueKey, role, revision, sha256, timestamp, workDelegation } from '@devmesh/contracts';
 
 const address=z.url().refine(value=>{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&!u.hash&&!u.search;},'An HTTP(S) service URL without credentials/query is required');
 export const endpointConfig=z.strictObject({endpointId:opaqueKey,revision,role:role.optional(),agentKey:opaqueKey,hosting:z.enum(['local','remote']),implementationVersion:opaqueKey,address,cardUrl:address,cardHash:sha256,protocol:z.literal('1.0'),sdkVersion:z.literal('1.3.0'),supportedSkills:z.array(opaqueKey).min(1).max(64),streaming:z.boolean(),credentialRef:opaqueKey,allowedCallers:z.array(opaqueKey).min(1).max(64),enabled:z.boolean()});
@@ -34,6 +34,8 @@ export const registryRequests={
  cancelA2ATask:z.strictObject(taskKey),
  claimAcceptedWork:z.strictObject({endpointId:opaqueKey,workerId:opaqueKey,limit:z.number().int().min(1).max(10).default(1)}),
  settleAcceptedWork:z.strictObject({endpointId:opaqueKey,taskId:opaqueKey,workerId:opaqueKey,claimToken:opaqueKey,state:z.enum(['working','input-required','auth-required','completed','failed','canceled','rejected']),snapshot:jsonObject,stopVerified:z.boolean().default(false)}),
+ settleUnstartedRuntimeFailure:z.strictObject({principalId:opaqueKey,runId:ids.run,attemptId:ids.attempt}),
+ settleKnownRuntimeFailure:z.strictObject({principalId:opaqueKey,runId:ids.run,attemptId:ids.attempt}),
  recoverAcceptedWork:z.strictObject({}),
 };
 export type RegistryMethod=keyof typeof registryRequests;
@@ -57,5 +59,7 @@ export interface RegistryResults{
  cancelA2ATask:A2ATaskRecord;
  claimAcceptedWork:{endpointId:string;taskId:string;workerId:string;claimToken:string;delegation: z.infer<typeof workDelegation>}[];
  settleAcceptedWork:A2ATaskRecord;
+ settleUnstartedRuntimeFailure:{attemptId:string;state:'FAILED'};
+ settleKnownRuntimeFailure:{attemptId:string;state:'FAILED'};
  recoverAcceptedWork:{reconcileCount:number};
 }

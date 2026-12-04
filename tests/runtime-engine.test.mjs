@@ -19,18 +19,83 @@ async function providerFixture(t,handle,extra={}){
 }
 async function setup(t,handle,tool,extra={},progress){
  let db;t.after(()=>db?.close());
- const f=await registryFixture(t),p=await providerFixture(t,handle,extra),d=await prepareDispatch(f,f.registry,{outputSchemaId:final.schemaVersion,allowedTools:tool?[tool.name]:[],requestTimeoutMs:p.provider.config.requestTimeoutMs});
+ const tools=tool?Array.isArray(tool)?tool:[tool]:[];
+ const f=await registryFixture(t),p=await providerFixture(t,handle,extra),d=await prepareDispatch(f,f.registry,{outputSchemaId:final.schemaVersion,allowedTools:tools.map(item=>item.name),requestTimeoutMs:p.provider.config.requestTimeoutMs});
  const request=f.storage.request.bind(f.storage);f.storage.request=async(method,input)=>{try{return await request(method,input);}catch(e){t.diagnostic(method+': '+e.message);throw e;}};
  db=new DatabaseSync(join(f.local.dataRoot,'db','devmesh.sqlite'));
  // Protocol fixtures use a longer initial lease to isolate runtime behavior from
  // host load. Production admission still issues the original bounded lease.
  const grant=db.prepare('SELECT * FROM execution_grants WHERE attempt_id=?').get(d.attemptId),permit=JSON.parse(grant.permit_json);permit.expiresAt=new Date(Date.now()+180000).toISOString();db.prepare('UPDATE execution_grants SET expires_at=?,permit_json=? WHERE grant_id=?').run(permit.expiresAt,canonical(permit),grant.grant_id);
  const accepted=await f.storage.request('acceptA2AWork',d.request),[c]=await f.storage.request('claimAcceptedWork',{endpointId:d.delegation.endpointId,workerId:'runtime.test',limit:1}),claim={endpointId:c.endpointId,taskId:c.taskId,workerId:c.workerId,claimToken:c.claimToken};
- const runtime=new AgentRuntime(f.storage,f.content,[p.provider],tool?[tool]:[],100000,undefined,progress);
+ const runtime=new AgentRuntime(f.storage,f.content,[p.provider],tools,100000,undefined,progress);
  return {...f,...p,...d,accepted,claim,runtime,db};
 }
 const schema=z.strictObject({path:z.string().min(1)});
 const call={id:'call_1',name:'repo_read',args:'{"path":"README.md"}'};
+
+test('a trusted terminal check failure is retained and ends the role without another model request',async t=>{
+ let executions=0;const tool={name:call.name,description:'Read original failed check',schema,effectClass:'READ',stopOnFailure:true,async execute(){executions++;return {state:'FAILED',value:{code:'QUALITY_PIPELINE_FAILED'}};},async query(){assert.fail('Known failure needs no query');}};
+ const f=await setup(t,(_r,_q,res)=>res.end(JSON.stringify(answer('',[call]))),tool),result=await f.runtime.execute(f.claim);
+ assert.equal(result.state,'failed');assert.equal(result.code,'TOOL_REPORTED_FAILURE');assert.equal(executions,1);assert.equal(f.requests.length,1);assert.equal(f.db.prepare('SELECT state FROM runtime_tool_calls').get().state,'FAILED');assert.equal(f.db.prepare('SELECT state FROM runtime_activations').get().state,'FAILED');assert.equal(f.db.prepare('SELECT count(*) n FROM runtime_results').get().n,0);
+});
+
+test('resource planning can validate frozen role tools before dispatching any model request',async t=>{
+ const f=await setup(t,(_r,_q,res)=>res.end(JSON.stringify(answer()))),host=await f.storage.request('getExecutionHost',f.claim);
+ assert.doesNotThrow(()=>f.runtime.validateRole(host.roleSnapshot));assert.throws(()=>f.runtime.validateRole({...host.roleSnapshot,allowedTools:['missing_tool']}),error=>error.code==='TOOL_NOT_CONFIGURED');assert.equal(f.requests.length,0);
+});
+
+test('a proven local failure before runtime admission releases capacity without replaying the original task',async t=>{
+ const f=await setup(t,()=>assert.fail('No model may run')),snapshot=await f.storage.request('getAcceptedTaskSnapshot',f.claim),runtime=new AgentRuntime(f.storage,f.content,[]),outcome=await runtime.execute(f.claim);assert.equal(outcome.code,'MODEL_NOT_CONFIGURED');
+ await f.storage.request('settleAcceptedWork',{...f.claim,state:'failed',snapshot:{...snapshot,status:{state:'TASK_STATE_FAILED',timestamp:new Date().toISOString()},metadata:{...snapshot.metadata,runtimeError:outcome.code}}});
+ const input={principalId:'user_1',runId:f.runId,attemptId:f.attemptId};await assert.rejects(f.storage.request('settleUnstartedRuntimeFailure',{...input,principalId:'other_1'}));const result=await f.storage.request('settleUnstartedRuntimeFailure',input);assert.equal(result.state,'FAILED');assert.deepEqual(await f.storage.request('settleUnstartedRuntimeFailure',input),result);assert.equal(f.db.prepare('SELECT count(*) n FROM role_slots WHERE attempt_id=?').get(f.attemptId).n,0);assert.equal(f.requests.length,0);
+});
+
+test('known local runtime failure may settle once, while unknown model cost retains its resource hold',async t=>{
+ const f=await setup(t,(_r,_q,res)=>res.end(JSON.stringify(answer('invalid JSON')))),snapshot=await f.storage.request('getAcceptedTaskSnapshot',f.claim),outcome=await f.runtime.execute(f.claim);assert.equal(outcome.state,'failed');
+ await f.storage.request('settleAcceptedWork',{...f.claim,state:'failed',snapshot:{...snapshot,status:{state:'TASK_STATE_FAILED',timestamp:new Date().toISOString()},metadata:{...snapshot.metadata,runtimeError:outcome.code}}});const input={principalId:'user_1',runId:f.runId,attemptId:f.attemptId};
+ f.db.prepare('UPDATE runtime_activations SET unknown_usage=1').run();await assert.rejects(f.storage.request('settleKnownRuntimeFailure',input),error=>error.code==='RUNTIME_FAILURE_NOT_PROVEN');assert.equal(f.db.prepare('SELECT count(*) n FROM role_slots WHERE attempt_id=?').get(f.attemptId).n,1);f.db.prepare('UPDATE runtime_activations SET unknown_usage=0').run();
+ const settled=await f.storage.request('settleKnownRuntimeFailure',input);assert.equal(settled.state,'FAILED');assert.deepEqual(await f.storage.request('settleKnownRuntimeFailure',input),settled);assert.equal(f.requests.length,1);
+});
+
+test('collaboration exposes the original final-format failure without response text, replay or candidate success',async t=>{
+ const privateText='private-runtime-final-response-marker',wrapped=privateText+'\n```json\n'+JSON.stringify(final)+'\n```';
+ const f=await setup(t,(_r,_q,res)=>res.end(JSON.stringify(answer(wrapped)))),scope={principalId:'user_1',runId:f.runId};
+ const before=await f.storage.request('getCollaboration',scope);assert.equal(before.works.find(w=>w.attemptId===f.attemptId).failure,undefined);
+ const snapshot=await f.storage.request('getAcceptedTaskSnapshot',f.claim),outcome=await f.runtime.execute(f.claim);assert.equal(outcome.state,'failed');assert.equal(outcome.code,'ROLE_OUTPUT_INVALID');
+ await f.storage.request('settleAcceptedWork',{...f.claim,state:'failed',snapshot:{...snapshot,status:{state:'TASK_STATE_FAILED',timestamp:new Date().toISOString()},metadata:{...snapshot.metadata,runtimeError:outcome.code}}});
+ await f.storage.request('settleKnownRuntimeFailure',{...scope,attemptId:f.attemptId});
+ const original={requests:f.requests.length,steps:f.db.prepare('SELECT count(*) n FROM model_steps').get().n,operations:f.db.prepare('SELECT count(*) n FROM operations').get().n,events:f.db.prepare('SELECT count(*) n FROM events').get().n};
+ for(let i=0;i<2;i++){
+  const view=await f.storage.request('getCollaboration',scope),work=view.works.find(w=>w.attemptId===f.attemptId);
+  assert.equal(work.state,'FAILED');assert.deepEqual(work.failure,{code:'ROLE_OUTPUT_INVALID',stage:'execution'});assert.equal(work.savedCommit,undefined);
+  assert.equal(JSON.stringify(view).includes(privateText),false);assert.equal(JSON.stringify(view).includes('local-fixture-secret'),false);assert.equal(view.summary.modelCalls,1);
+ }
+ assert.deepEqual({requests:f.requests.length,steps:f.db.prepare('SELECT count(*) n FROM model_steps').get().n,operations:f.db.prepare('SELECT count(*) n FROM operations').get().n,events:f.db.prepare('SELECT count(*) n FROM events').get().n},original);
+ assert.equal(f.requests.length,1);assert.equal(f.db.prepare('SELECT count(*) n FROM runtime_results').get().n,0);assert.equal(f.db.prepare('SELECT count(*) n FROM work_verifications').get().n,0);
+});
+
+test('several MCP tools freeze one complete shared connection snapshot within the storage RPC bound',async t=>{
+ const snapshot={tools:['x'.repeat(110000)]},tools=['repo_a','repo_b','repo_c'].map(name=>({name,description:name,schema:z.strictObject({}),effectClass:'READ',connection:{source:'mcp',toolName:name,snapshot},execute:async()=>assert.fail('No tool was requested'),query:async()=>assert.fail('No recovery was requested')})),f=await setup(t,(_r,_q,res)=>res.end(JSON.stringify(answer())),tools);
+ assert.equal((await f.runtime.execute(f.claim)).state,'completed');const frozen=JSON.parse(f.db.prepare('SELECT config_json FROM runtime_activations').get().config_json);assert.equal(frozen.connectionSnapshots.length,1);assert.deepEqual(frozen.connectionSnapshots[0].value,snapshot);assert.equal(frozen.connections.length,3);assert(Buffer.byteLength(JSON.stringify(frozen))<128*1024);assert.equal(f.requests.length,1);
+});
+
+test('native protocol metadata survives durable Runtime history and the complete tool execution loop',async t=>{
+ for(const protocol of ['openai-responses','google-generative-ai'])await t.test(protocol,async t=>{
+  let executions=0,f;
+  const tool={name:call.name,description:'read',schema,effectClass:'READ',async execute(){executions++;assert.equal(f.db.prepare('SELECT state FROM model_steps WHERE step_no=1').get().state,'RESPONDED');return {state:'SUCCEEDED',value:'file body'};},async query(){throw Error('No recovery expected');}};
+  const native=protocol==='openai-responses'?
+   [{type:'reasoning',id:'rs_fixture',summary:[],encrypted_content:'opaque-runtime-fixture'},{type:'function_call',call_id:call.id,name:call.name,arguments:call.args,status:'completed'}]:
+   [{text:'Checking',thoughtSignature:'signed-text-fixture'},{functionCall:{id:call.id,name:call.name,args:JSON.parse(call.args)},thoughtSignature:'signed-call-fixture'}];
+  f=await setup(t,(requests,_req,res)=>{
+   const first=requests.length===1;
+   if(protocol==='openai-responses')res.end(JSON.stringify({id:'resp_fixture',model:'test.model',status:'completed',output:first?native:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(final)}]}]}));
+   else res.end(JSON.stringify({responseId:'gemini_fixture',modelVersion:'test.model',candidates:[{content:{role:'model',parts:first?native:[{text:JSON.stringify(final)}]},finishReason:'STOP'}]}));
+  },tool,{protocol});
+  const result=await f.runtime.execute(f.claim);assert.equal(result.state,'completed',JSON.stringify(result));assert.equal(executions,1);assert.equal(f.requests.length,2);
+  if(protocol==='openai-responses')assert.deepEqual(f.requests[1].input.slice(-3,-1),native);
+  else assert.deepEqual(f.requests[1].contents.at(-2),{role:'model',parts:native});
+ });
+});
 
 test('real HTTP loop persists request/response/tool result, freezes config and publishes only a role candidate',async t=>{
  let executions=0,operationId,f;

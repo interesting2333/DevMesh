@@ -16,7 +16,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createProjectInput,createTaskInput,renameProjectInput,saveMessageInput,answerQuestionsInput,retryUnderstandingInput,commandBodies,idempotencyKey,ids,opaqueKey,parseContract,gitCommit,ContractError,errorCode,revision,sha256 } from '@devmesh/contracts';
+import { createProjectInput,createTaskInput,renameProjectInput,saveMessageInput,answerQuestionsInput,retryUnderstandingInput,commandBodies,idempotencyKey,ids,opaqueKey,parseContract,gitCommit,ContractError,errorCode,revision,sha256,modelProtocol } from '@devmesh/contracts';
 import { canonical, StorageError } from '@devmesh/storage-sqlite';
 import type { OperationResult } from '@devmesh/storage-sqlite';
 import type { LocalContentStore } from '@devmesh/blob-store';
@@ -34,10 +34,12 @@ export type {Identity,IdentityResolver} from './input-auth.js';
 import {createWorkbenchEventServer} from './workbench-events-server.js';
 import type {WorkbenchEventLimits} from './workbench-events-server.js';
 import {createModelSettingsStore} from './model-settings.js';
+import type {RuntimeModelSettings} from './model-settings.js';
 import {mountMcpSettingsRoutes} from './mcp-settings.js';
 import type {McpSettingsAccess} from './mcp-settings.js';
 export type {McpSettingsAccess,LocalPlaywrightAccess} from './mcp-settings.js';
 export {createModelSettingsStore} from './model-settings.js';
+export type {RuntimeModelSettings} from './model-settings.js';
 export type {WorkbenchEventLimits} from './workbench-events-server.js';
 export type {PreviewAccessGateway} from './preview.js';
 
@@ -50,6 +52,7 @@ export type InputApiOptions={enabled?:false}|{
   acceptance?:AcceptanceAccess|undefined;
   events?:WorkbenchEventLimits|undefined;
   settingsRoot?:string|undefined;
+  applyModelSettings?:(value:RuntimeModelSettings)=>void|Promise<void>;
   mcpSettings?:McpSettingsAccess|undefined;
   conversations?:ConversationAccess|undefined;
   directories?:WorkbenchDirectoryAccess|undefined;
@@ -108,11 +111,20 @@ export function mountInputApi(app:Express,content:LocalContentStore,options:Inpu
   const json=(request:Request)=>{if(!request.is('application/json'))fail('CONTENT_TYPE_INVALID',415,'Expected application/json');return request.body as unknown;};
   if(options.mcpSettings)mountMcpSettingsRoutes(router,options.mcpSettings,route,json);
   const modelSettings=options.settingsRoot?createModelSettingsStore(options.settingsRoot):undefined;
-  const modelSettingsInput=z.strictObject({providerId:z.string().min(1).max(64),endpoint:z.string().min(1).max(500),model:z.string().min(1).max(128),apiKey:z.string().min(1).max(500).optional()});
+  const modelSettingsInput=z.strictObject({providerId:z.string().min(1).max(64),protocol:modelProtocol.optional(),endpoint:z.string().min(1).max(500),model:z.string().min(1).max(128),apiKey:z.string().min(1).max(500).optional()});
   if(modelSettings){
+    let saving:Promise<unknown>=Promise.resolve();
     router.get('/settings/model',route(async(_request,response)=>{response.json(await modelSettings.getView());}));
-    router.put('/settings/model',route(async(request,response)=>{const body=parseContract(modelSettingsInput,json(request));response.json(await modelSettings.save(body));}));
-    router.post('/settings/model\\:test',route(async(_request,response)=>{response.json(await modelSettings.test());}));
+    router.put('/settings/model',route(async(request,response)=>{
+      const body=parseContract(modelSettingsInput,json(request));
+      const work=saving.then(async()=>{
+        const saved=await modelSettings.save(body);
+        if(!options.applyModelSettings)return {...saved,applied:false,applicationMessage:'配置已保存，当前服务未提供模型应用入口。'};
+        try{await options.applyModelSettings((await modelSettings.readForRuntime())!);return {...saved,applied:true};}
+        catch{return {...saved,applied:false,applicationMessage:'配置已保存，但暂未应用；原接入保持可用，请重试保存。'};}
+      });saving=work.catch(()=>{});response.json(await work);
+    }));
+    router.post('/settings/model\\:test',route(async(request,response)=>{const body=request.body===undefined?undefined:parseContract(modelSettingsInput.omit({model:true}),json(request));response.json(await modelSettings.test(body));}));
     router.post('/settings/model\\:models',route(async(request,response)=>{const body=parseContract(modelSettingsInput.omit({model:true}),json(request));response.json(await modelSettings.listModels(body));}));
   }
   const putBody=async(principalId:string,scopeId:string,key:string,text:string)=>{

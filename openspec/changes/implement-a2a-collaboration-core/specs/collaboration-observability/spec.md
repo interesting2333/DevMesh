@@ -4,13 +4,29 @@
 
 ## ADDED Requirements
 
+### Requirement: Runnable local collaboration composition
+
+The local deployment SHALL connect its model, expert directory, scheduler, managed source, authenticated tools, isolated Runner and independent verification. Missing sandbox, hard quota, pinned check image or static check dependencies SHALL prevent execution readiness. A declared A2A workspace SHALL route development into the professional workflow, preserving ordinary discussion and plan confirmation.
+
+#### Scenario: Confirm and execute an order change
+- **WHEN** a user confirms an exact reviewed plan in the configured isolated order workspace
+- **THEN** actual expert selections, A2A tasks, tool checks, original jobs, commits and verification records are readable from that run; generated text alone cannot mark checks passed
+
 ### Requirement: Visible collaboration progress in the workbench
 
-The platform SHALL 在主工作区提供可直接看到的 A2A 摘要与专家、协作过程、安全检查、恢复核对视图，按当前 Run 的真实记录显示参与、计数和依据，区分普通助手、尚未派发、默认绑定与专家池选择。
+The platform SHALL 在对话工作台右侧执行详情的协作页集中提供专家、协作过程、安全检查、恢复核对视图，不在主对话重复插入过程卡片，按当前 Run 的真实记录显示参与、计数和依据，区分普通助手、尚未派发、默认绑定与专家池选择。默认界面 SHALL 使用可理解的工作名称、动作和结果；原始操作、工作、执行尝试及端点标识仅在可展开诊断中显示。
 
 #### Scenario: Actual participation and empty history
 - **WHEN** 用户查看有真实 A2A 受理记录的任务，或查看尚未派发／仅主助手执行的任务
 - **THEN** 前者可查看实际专家、Task、工具与成果关系；后者显示真实执行路径和缺少的记录，不展示模拟参与者或虚构调用次数
+
+#### Scenario: Conversation remains available during collaboration
+- **WHEN** 用户查看执行中的协作记录并继续输入补充信息
+- **THEN** 协作过程只在右侧详情中展示，主对话保留消息和必要确认卡；切换详情不发送新消息或重做工作
+
+#### Scenario: Failed output with downstream work waiting
+- **WHEN** 原执行因结果格式校验失败而停止，后续工作尚未满足依赖
+- **THEN** 协作页说明失败阶段、可理解的原因和后续等待关系；原 Git 提交不被当作成果核验通过，未知或缺失原因不被猜测，原始错误码留在诊断中
 
 ### Requirement: Evidence based collaboration relations
 

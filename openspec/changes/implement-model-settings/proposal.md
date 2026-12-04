@@ -7,9 +7,12 @@
 - 侧边栏底部新增“更多”菜单，内含“设置”。
 - 设置弹窗支持 Provider、Endpoint、模型 ID、API Key：保存、测试连接、显示是否已配置。
 - 后端新增本机模型设置存储与 API；API Key 只写本机文件（0600），不回显、不进数据库、不写日志。
-- 保存后提示“重启服务生效”；预览启动器读取保存的模型设置并尝试接入 Runtime（失败则保持无模型运行并记录）。
+- 保存后立即将默认模型接入应用于后续请求，首次配置也无需重启；在途处理保留原 Provider／凭据，应用失败与已保存分别反馈。
 - 同步 `design/02`、`design/03`、实施文档、变更规范与基线。
 - 模型 ID 支持从接入服务实际返回的列表中选择、刷新或手动输入；模型列表请求允许使用未保存的 Endpoint / Key，不自动保存，也不改变当前运行时。
+- 2026-12-02 增量：参考 dsh 将 API 协议改为固定下拉目录，区分服务商名称与传输协议；联网核实主流文本／工具调用协议，选择须贯通发现、连接测试和实际 Runtime，旧配置默认兼容 Chat Completions。
+- 2026-12-02 修复：主对话模型设置的同步 POST 正确接受200；允许测试未保存连接，保存后即时应用，刷新页面模型能力；保留在途工具／准备快照及凭据。
+- 2026-12-02 对话增量：兼容网关流中省略非终态结束原因与返回模型别名，记录请求／实际模型；参考 dsh 在输入区增加可搜索模型按钮，按对话和草稿保存，发送时固定模型及接入版本，不改变全局默认。
 
 ## Capabilities
 
@@ -19,8 +22,8 @@
 
 ### Modified Capabilities
 
-工作台新增设置入口；Runtime 启动读取本机设置。
+工作台新增设置入口；平台启动读取本机设置，显式保存后立即选择新的默认 Provider。
 
 ## Impact
 
-影响 `packages/input-api`、`packages/platform-core`、`scripts/dev-preview.mjs`、文档与测试。正式 P0-06、G0～G4 不变。
+影响 `packages/contracts`、`packages/input-api`、`packages/agent-runtime`、`packages/storage-sqlite`、`packages/platform-core`、`scripts/dev-preview.mjs`、文档与测试；命名校验本身不改变数据库结构，对话选择增量通过 SQLite62 独立表保存，保留旧消息及 Run。正式 P0-06、G0～G4 不变。

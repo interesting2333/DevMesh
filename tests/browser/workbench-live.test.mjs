@@ -79,10 +79,9 @@ test('workbench collaboration tab shows change and config summaries',settings,as
   await expect(summary).toContainText('配置代际');
 });
 
-test('workbench more menu opens model settings and saves configuration',settings,async t=>{
+test('workbench settings entry opens model settings and saves configuration',settings,async t=>{
   const h=await harness(t),{f,page}=h,scope=await f.create();await h.open(scope);
-  await page.getByRole('button',{name:/^工作空间：/}).click();
-  await page.getByRole('menuitem',{name:'设置'}).click();
+  await page.getByRole('button',{name:'设置',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'设置'});
   await expect(dialog).toBeVisible();
   await dialog.getByRole('combobox',{name:'模型',exact:true}).selectOption('$custom');

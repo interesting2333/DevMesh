@@ -42,8 +42,18 @@ The platform SHALL 提供经过当前主体鉴权、幂等且有并发和退避�
 
 ### Requirement: Separate submission verification and acceptance
 
+The local verification consumer SHALL use stable original operation identities when reading submitted candidates and applying independent verification. A transient query failure SHALL preserve pending facts and retry with a bounded delay, without a new model, tool execution or Runner job. Owned execution services SHALL close before their storage is released.
+
 The platform SHALL 分别展示 A2A 提交、成果验证和用户接受事实；已持久化成果应按原身份查回并进入原验证流程。
 
 #### Scenario: Candidate response lost or report invalid
 - **WHEN** 候选保存后响应丢失，或报告缺失／绑定其他代码版本
 - **THEN** 前者返回原候选且不重复提交，后者不得被标记验证通过或已接受
+
+#### Scenario: Terminal pipeline failure with skipped stages
+- **WHEN** 本地可信检查流水线已明确失败或取消，后续阶段未运行且没有完整质量材料
+- **THEN** 报告查询返回原流水线失败及实际阶段事实，不伪造跳过阶段的Job或报告；宿主配置的终止失败策略先持久化失败工具结果再结束角色，不继续轮询或追加模型请求
+
+#### Scenario: Read-only collection in flight
+- **WHEN** 质量收集由当前可信READ工具发起且原Job与材料均完整
+- **THEN** 该读取不阻塞自身完成；其他尚未核实的写操作仍阻止质量完成

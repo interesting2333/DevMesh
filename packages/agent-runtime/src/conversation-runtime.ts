@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
 import {conversationDecision,parseContract} from '@devmesh/contracts';
-import type {ConversationDecision,ConversationSummary} from '@devmesh/contracts';
+import type {ConversationDecision,ConversationSummary,ConversationModelSelection} from '@devmesh/contracts';
 import type {SqliteStorage,ConversationTurn,OperationResult} from '@devmesh/storage-sqlite';
 import {StorageError,canonical} from '@devmesh/storage-sqlite';
 import type {LocalContentStore} from '@devmesh/blob-store';
@@ -16,7 +16,10 @@ const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const keyOf=(seed:string)=>{const h=digest(seed);return h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32);};
 function failure(code:string):never{throw new StorageError(code,409,'Conversation cannot advance in the current state');}
 export interface ConversationRuntimeOptions {
+ orchestration?:'assistant'|'a2a'|undefined;
  baseline:{baseCommit:string;version:string};provider:()=>ModelProvider|undefined;
+ resolveProvider?:(snapshot:unknown)=>ModelProvider|undefined;
+ selectModel?:(selection:ConversationModelSelection)=>ModelProvider|undefined;
  progress?:((update:AssistantLiveUpdate)=>void)|undefined;preparation:()=>boolean;execution:()=>boolean;assistant?:AssistantBackend|undefined;repositoryContext?:(principalId:string,conversationId:string)=>Promise<Record<string,unknown>>;tokenLimit?:number;
 }
 const prompt=`You are DevMesh, the single user-facing coordinator of a web software delivery workspace. Reply naturally in the user's language, usually Chinese. Read the saved conversation and current verified work context. Return the supplied JSON schema only, putting reply first; reply is the text shown to the user, other fields are internal actions.
@@ -32,7 +35,7 @@ export class ConversationRuntime {
  readonly #active=new Map<string,{abort:AbortController;work:Promise<void>;conversationId:string;inputRevision:number;principalId:string}>();
  lastError:string|null=null;
  constructor(readonly storage:SqliteStorage,readonly content:LocalContentStore,readonly options:ConversationRuntimeOptions){}
- capabilities(){const model=!!this.options.provider();return {model,preparation:model&&this.options.preparation(),execution:model&&this.options.execution(),...(this.options.assistant?{assistant:this.options.assistant.capabilities()}:{}),reason:model?null:'MODEL_NOT_CONFIGURED'};}
+ capabilities(){const model=!!this.options.provider();return {model,preparation:model&&this.options.preparation(),execution:model&&this.options.execution(),...(this.options.orchestration==='a2a'?{orchestration:'a2a' as const}:{}),...(this.options.assistant?{assistant:this.options.assistant.capabilities()}:{}),reason:model?null:'MODEL_NOT_CONFIGURED'};}
  async workContext(c:ConversationSummary,principalId:string){
   if(!c.projectId||!c.runId)return null;
   const workspace=await this.storage.request('getInputWorkspace',{principalId,projectId:c.projectId,runId:c.runId,limit:1});
@@ -46,8 +49,11 @@ export class ConversationRuntime {
   const claim={turnId:original.turnId,claimToken:original.claimToken};let sent=false,saved=!!original.response,applying=original.state==='APPLYING';
   try{
    let turn=await this.storage.request('getConversationContext',claim),decision=turn.response;
+   const snapshot=turn.request?.provider,choice=turn.conversation.modelSelection,selected=snapshot&&this.options.resolveProvider?this.options.resolveProvider(snapshot):choice?this.options.selectModel?.(choice):this.options.provider();
+   if(choice&&!selected)failure('MODEL_SELECTION_UNAVAILABLE');
+   if(snapshot&&this.options.resolveProvider&&!selected)failure('MODEL_CONFIGURATION_CHANGED');
    if(!decision){
-    const provider=this.options.provider();if(!provider)failure('MODEL_NOT_CONFIGURED');
+    const provider=selected;if(!provider)failure('MODEL_NOT_CONFIGURED');
     const current=await this.workContext(turn.conversation,turn.principalId),repositoryContext=await this.options.repositoryContext?.(turn.principalId,turn.conversation.conversationId),materials=[];
     let remaining=20000;
     for(const attachmentId of new Set(turn.messages.flatMap(m=>m.attachmentIds))){
@@ -57,16 +63,17 @@ export class ConversationRuntime {
      materials.push({attachmentId,name:metadata.name,text:new TextDecoder('utf-8',{fatal:true}).decode(bytes)});
     }
     const messages=turn.messages.map(m=>({role:m.role==='user'?'user' as const:'assistant' as const,content:m.text}));
-    const request:ModelRequest={messages:[{role:'system',content:prompt+'\nOutput schema: '+JSON.stringify(z.toJSONSchema(conversationDecision,{io:'input'}))},...messages,{role:'user',content:canonical({executionMode:turn.conversation.executionMode,verifiedContext:current,repositoryContext,materials,capabilities:this.capabilities()})}],tools:[],maxOutputTokens:Math.min(4096,provider.config.capabilities.maxOutputTokens),jsonOutput:provider.config.capabilities.structuredOutput==='json-object'};
+    const orchestration=this.options.orchestration==='a2a'?'\nThis workspace is configured for the confirmed A2A workflow. Route new software requests to DEVELOP and requirement changes to UPDATE. A standalone editing loop is unavailable here. Product and architect prepare the plan; developer and tester work starts only after explicit plan confirmation. Preserve QUERY/NONE for ordinary discussion and questions.':'';
+    const request:ModelRequest={messages:[{role:'system',content:prompt+orchestration+'\nOutput schema: '+JSON.stringify(z.toJSONSchema(conversationDecision,{io:'input'}))},...messages,{role:'user',content:canonical({executionMode:turn.conversation.executionMode,verifiedContext:current,repositoryContext,materials,capabilities:this.capabilities()})}],tools:[],maxOutputTokens:Math.min(4096,provider.config.capabilities.maxOutputTokens),jsonOutput:provider.config.capabilities.structuredOutput==='json-object'};
     checkModelRequest(provider.config,request);const reserved=estimateTokens(request)+request.maxOutputTokens;if(reserved>provider.config.capabilities.contextTokens)failure('CONTEXT_LIMIT');
     await this.storage.request('markConversationModelSent',{...claim,request:z.record(z.string(),z.json()).parse({request,provider:provider.config}),reservedTokens:reserved,tokenLimit:this.options.tokenLimit??100000});sent=true;
     const response=await provider.complete(request,signal,text=>{routeText+=text;live.reply(routingReplyPrefix(routeText));});live.flush();
     try{if(response.finishReason!=='stop'||response.toolCalls.length)throw Error('Incomplete response');decision=parseContract(conversationDecision,JSON.parse(response.content));}
     catch{await this.storage.request('saveConversationInvalidResponse',{...claim,response:z.record(z.string(),z.json()).parse(response),errorCode:'CONVERSATION_RESPONSE_INVALID'});sent=false;throw new ModelError('CONVERSATION_RESPONSE_INVALID',false,'known-failed');}
-    turn=await this.storage.request('saveConversationResponse',{...claim,response:decision});saved=true;
+    turn=await this.storage.request('saveConversationResponse',{...claim,response:decision,rawResponse:z.record(z.string(),z.json()).parse(response)});saved=true;
    }
    signal.throwIfAborted();
-   const result=await this.apply(turn,decision,signal,()=>{applying=true;});
+   const result=await this.apply(turn,decision,signal,()=>{applying=true;},selected);
    await this.storage.request('completeConversationTurn',{...claim,state:result.state,result:z.record(z.string(),z.json()).parse(result.result)});live.finish(result.state==='BLOCKED'?'blocked':'completed');
   }catch(error){
    live.finish(signal.aborted?'interrupted':'blocked');
@@ -76,13 +83,14 @@ export class ConversationRuntime {
    await this.storage.request('failConversationTurn',{...claim,errorCode:code,unknown}).catch(()=>{});
   }
  }
- async apply(turn:ConversationTurn,d:ConversationDecision,signal:AbortSignal,prepared:()=>void):Promise<{state:ConversationSummary['state'];result:Record<string,unknown>}>{
+ async apply(turn:ConversationTurn,d:ConversationDecision,signal:AbortSignal,prepared:()=>void,selected=this.options.provider()):Promise<{state:ConversationSummary['state'];result:Record<string,unknown>}>{
   const claim={turnId:turn.turnId,claimToken:turn.claimToken},c=turn.conversation,principalId=turn.principalId;
+  if(this.options.orchestration==='a2a'&&['INVESTIGATE','EXECUTE_TASK'].includes(d.action))d={...d,action:c.runId?'UPDATE':'DEVELOP'};
   if(d.planOnly&&c.executionMode==='EXECUTE'){await this.storage.request('narrowConversationPlan',claim);c.executionMode='PLAN';}
   if(this.options.assistant&&!turn.action&&['DEVELOP','UPDATE'].includes(d.action)&&(!c.runId||c.directoryPath))d={...d,action:c.executionMode==='PLAN'?'INVESTIGATE':'EXECUTE_TASK'};
   if(['INVESTIGATE','EXECUTE_TASK'].includes(d.action)||turn.action?.kind==='ASSISTANT'){
    if(c.runId&&!c.directoryPath)failure('ASSISTANT_LEGACY_RECOVERY_REQUIRED');
-   if(!this.options.assistant)failure('ASSISTANT_TOOLS_UNAVAILABLE');const provider=this.options.provider();if(!provider)failure('MODEL_NOT_CONFIGURED');
+   if(!this.options.assistant)failure('ASSISTANT_TOOLS_UNAVAILABLE');const provider=selected;if(!provider)failure('MODEL_NOT_CONFIGURED');
    if(!turn.action)turn=await this.storage.request('prepareConversationAction',{...claim,action:{kind:'ASSISTANT',goal:d.goal,mode:c.executionMode}});prepared();
    const materials=[];let remaining=20000;for(const attachmentId of new Set(turn.messages.flatMap(m=>m.attachmentIds))){const metadata=await this.storage.request('getInputAttachment',{principalId,attachmentId});if(metadata.byteSize>remaining)failure('PREPARATION_INPUT_LIMIT');const bytes=await this.content.readBytes(principalId,{kind:'attachment',attachmentId},remaining);remaining-=bytes.byteLength;materials.push({attachmentId,name:metadata.name,text:new TextDecoder('utf-8',{fatal:true}).decode(bytes)});}turn={...turn,request:{request:{messages:[{role:'user',content:canonical({materials})}]}}};
    return new AssistantLoop(this.storage,this.options.assistant,this.options.tokenLimit??100000,20,this.options.progress).run(turn,d,provider,signal);
@@ -100,7 +108,7 @@ export class ConversationRuntime {
   if(!action){
    if(['DEVELOP','UPDATE'].includes(d.action)){
     if(!this.options.preparation())failure('PREPARATION_NOT_CONFIGURED');
-    const goal=d.goal.trim()||last.text;
+    const goal=this.options.orchestration==='a2a'&&last.text.trim()?last.text:d.goal.trim()||last.text;
     if(!goal.trim()&&!attachments.length)failure('SCHEMA_INVALID');
     if(!current){action={kind:'CREATE',scope:'projects.create',goal,attachmentIds:attachments,name:Array.from(goal.trim()).slice(0,40).join('')||'新项目',clientDraftId:keyOf(turn.turnId+'.draft')};}
     else if(current.workspace.run.terminalOutcome!==null){

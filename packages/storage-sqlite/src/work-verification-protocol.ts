@@ -4,6 +4,7 @@ import type {WorkRevision} from '@devmesh/contracts';
 const subject={principalId:opaqueKey,operationId:ids.operation};
 export const workVerificationTarget={operationId:ids.operation};
 export const workVerificationRequests={
+ listPendingWorkVerifications:z.strictObject({limit:z.number().int().min(1).max(32).default(16)}),
  getWorkVerificationCandidate:z.strictObject({principalId:opaqueKey,runId:ids.run,attemptId:ids.attempt}),
  beginWorkVerification:z.strictObject({...subject,runId:ids.run,attemptId:ids.attempt,candidate:roleOutput,qualityOperationId:ids.operation.nullable().default(null)}),
  getWorkVerification:z.strictObject(subject),
@@ -20,5 +21,6 @@ export interface WorkAssessment {
 }
 export interface WorkVerification {operationId:string;principalId:string;runId:string;attemptId:string;requestHash:string;state:'PREPARED'|'READY'|'APPLIED';qualification:'CURRENT'|'STALE';evaluation:WorkAssessment;expectedHash:string;byteSize:number;writeKey:string;completionKey:string;artifactId:string|null;contentHash:string|null;writeId:string|null}
 export interface WorkVerificationResults {
+ listPendingWorkVerifications:{principalId:string;runId:string;attemptId:string;role:string}[];
  getWorkVerificationCandidate:{candidate:WorkArtifactRef;work:WorkRevision};beginWorkVerification:WorkVerification;getWorkVerification:WorkVerification;listWorkVerifications:WorkVerification[];
 }

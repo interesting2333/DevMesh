@@ -69,3 +69,4 @@ export type {RunnerReleaseServiceOptions} from './release-service-backend.js';
 
 export {RunnerReleaseHttpTransport} from './release-http.js';
 export type {ReleaseHttpInput,ReleaseHttpResult,ReleaseHttpTransport} from './release-http.js';
+export {MountedWorkspaceQuota} from './mounted-quota.js';

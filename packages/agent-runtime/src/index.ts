@@ -1,5 +1,5 @@
-export { DeepSeekProvider,ModelError,providerConfigSchema,capabilitiesSchema,estimateTokens,checkModelRequest } from './provider.js';
-export type { ProviderConfig,ModelProvider,ModelRequest,ModelResponse,ChatMessage,ToolCall,ToolDefinition } from './provider.js';
+export { DeepSeekProvider,HttpModelProvider,createModelProvider,ModelError,providerConfigSchema,capabilitiesSchema,estimateTokens,checkModelRequest,assistantMessage } from './provider.js';
+export type { ProviderConfig,ModelProvider,ModelRequest,ModelResponse,ChatMessage,ToolCall,ToolDefinition,ModelProtocolState } from './provider.js';
 export { AgentRuntime } from './runtime.js';
 export type { ExecutionClaim,RuntimeTool,ToolResult,RuntimeOutcome,RuntimeWorkspaceLifecycle } from './runtime.js';
 export { RuntimeConsumer } from './consumer.js';

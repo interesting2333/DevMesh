@@ -519,12 +519,18 @@ interface RoleSnapshot {
 
 #### 11.2.0.1 模型接入设置与密钥边界
 
-工作台侧边栏底部“更多 → 设置”提供本机模型接入配置：Provider、Endpoint、模型 ID 与 API Key。保存写入 `<dataRoot>/settings/model.json`（非秘密）与 `model-secret.json`（文件权限 0600），密钥不进入数据库、不回显、不写日志；读取接口只返回“是否已保存密钥”。
+2026-12-02 对话增量：输入区可为会话选择模型，消息接收前检查会话写权限和接入版本；SQLite62 的 conversation_model_selections 按输入版本保存不可变选择，null跟随默认，旧消息继承会话选择或默认。Runtime以接收时的model／connectionRevision取得Provider，单轮及工具循环固定同一实例；新配置不替换已接收请求的地址或Key。过期选择的新请求返回409 MODEL_SELECTION_UNAVAILABLE，原键回执仍可查询，历史消息和Run快照不变。
 
-- **校验**：Endpoint 必须为 https；仅 loopback 主机允许 http；拒绝 URL 内凭据、query 与 fragment。Provider 与模型 ID 限安全字符。
-- **测试连接**：服务端使用已保存密钥请求 `GET {endpoint}/models`，6 秒超时；只返回状态分类，不返回密钥或响应正文。
-- **模型选择**：设置弹窗可请求接入服务的 `/models` 并下拉选择，或保留当前值、手动输入。模型 ID 与 Runtime 共用 `opaqueKey` 校验（1～128 字符，字母或数字开头，后续允许字母、数字、点、下划线、连字符），不把服务商所有模型都声明为已支持；选择不会自动保存或热切换。发现使用未保存的接入信息时不落盘；已有密钥仅复用于同 Provider 和规范化 Endpoint，地址变化必须提供新密钥。列表请求禁止重定向，6 秒超时、响应最多 1 MiB、返回最多 1000 个去重的有效 ID，不回显服务商错误正文或密钥。
-- **生效**：保存后需重启服务。预览启动器读取设置，构造 ModelProvider 与内置 Agent manifest，凭据解析只把 Key 交给 Provider；接入失败回退为无模型并记录，不伪造“已可用”。
+本机配置的Chat兼容接入使用显式reported身份策略，允许网关返回有界安全模型别名，成功决策的完整响应与model／resolvedModel写入已有raw_response_json供内部记录，用户接口不返回该原始响应。非终态分片可省略finish_reason；同流ID及实际模型仍须稳定，并且必须有明确终态和DONE。原严格Provider及历史快照保留原校验，不自动重发未知请求。
+
+工作台侧边栏底部“更多 → 设置”提供本机模型接入配置：Provider（接入名称）、API 协议下拉、Endpoint、模型 ID 与 API Key。协议提供 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini、Ollama 五项；前四项与 dsh 一致。协议目录与官方依据见 [模型 API 协议选择](docs/model-api-protocols.md)。保存写入 `<dataRoot>/settings/model.json`（非秘密）与 `model-secret.json`（文件权限 0600），密钥不进入数据库、不回显、不写日志；读取接口只返回“是否已保存密钥”。
+
+- **校验**：Endpoint 必须为 https；仅 loopback 主机允许 http；拒绝 URL 内凭据、query 与 fragment。Provider 限安全字符；独立 `modelId` 校验允许 1～128 字符，字母／数字开头，后续允许字母、数字、点、下划线、连字符、冒号、斜杠，贯通 Runtime、准备配置和角色快照。
+- **测试连接**：服务端按当前表单协议请求只读模型目录（Ollama `/api/tags`，其余 `/models`），采用对应鉴权；无需先保存，省略请求体兼容测试已有配置。6 秒超时、禁止重定向、取消响应正文，只返回状态分类。成功只表示目录可连接。
+- **模型选择**：设置弹窗按协议请求模型目录并下拉选择，或保留当前值、手动输入；不把目录里的所有模型都声明为具备相同能力。发现不落盘；保存与发现均只在同 Provider、同协议和规范化 Endpoint 时复用已有密钥。Ollama 可以无 Key，不继承其他接入密钥。请求禁止重定向，6 秒超时、响应最多 1 MiB、返回最多 1000 个去重有效 ID；Anthropic／Gemini 请求最大单页，服务商仍返回后续页标识时明确提示目录不完整。不回显服务商错误正文或密钥。协议切换中止旧发现，不覆盖地址或模型。
+- **协议与兼容**：省略协议的旧文件／旧 API 继续按 Chat Completions 读取，不触发文件重写；显式协议贯通模型发现、连接测试和实际 Runtime。四种原生格式分别处理消息、工具与流终态；Ollama 原生流使用 NDJSON。Gemini 工具调用保留 thoughtSignature；Anthropic 使用 `text-json` 能力声明，依赖领域提示及最终结构验证。通用 Chat 不携带 DeepSeek 专属参数，DeepSeek 接入保持关闭思考的既有行为。
+- **工具续接**：Responses 使用 `store:false` 并请求 `reasoning.encrypted_content`；其原生输出顺序与 Gemini 的内容块、签名位置一并随完整响应持久化，Runtime／助手恢复工具历史时回传。协议状态禁止跨协议复用，不作为正文显示。Gemini 没有返回原生调用 ID 时，内部关联 ID 不回传为服务商 ID。本机无 Key 的 Ollama 仍可成为主对话与准备流程的 Provider，内部 A2A 身份认证保持独立。
+- **生效**：平台启动读取本机设置，保存后串行持久化并原子选择新默认 Provider，返回实际 `applied` 状态；首次启动没有模型也可保存后立即使用。每个 Provider 绑定独立凭据闭包。对话处理开始后，其理解及助手工具循环固定同一实例；新轮次和新准备派发选择最新默认模型，已派发准备按冻结 profileHash 找原实例。应用失败保留原内存接入，明确反馈“已保存但未应用”。重启后无法解析的历史实例明确阻塞，不把旧上下文发到新协议或新凭据。
 - **边界**：这是单机本地操作者设置，不是企业密钥托管；多用户管理员隔离、轮换与审计留待后续。运行中的 Run 不热切换模型，仍按配置调整流程暂停、审查后应用。
 
 #### 11.2.0.2 Preparation 接线
@@ -1091,9 +1097,17 @@ ConversationRuntime 的仓库上下文由受信任宿主 LocalWorkbenchDirectori
 
 ### 11. A2A 专家池与受控执行增量（2026-12-01）
 
+2026-12-03 本地配方补全：a2a装配向会话明确暴露orchestration，并将开发意图路由到专业准备；普通讨论保持直接回答。architect的executionRequirements只描述技能，允许配置由宿主可信目录确定；目录与原请求一起冻结，Worker将计划与完整profile原子发布。旧请求省略目录继续原语义。运行时提示词经内部registerRuntimePrompt在当前项目owner权限下注册为不可变内容引用，role snapshot冻结提示词与配置。
+
+完整用户开发正文作为专业准备目标保留，不能使用主模型摘要替换已回答的默认值。调度前校验实际角色工具；共享MCP连接快照按hash只保存一次，仍冻结完整目录，避免重复快照超出Worker请求上限。模型设置仅对provider／协议／endpoint／model完全匹配的部署声明沿用上下文能力，换模型回到保守声明；保存配置或切模型不把其他模型的能力继承过去。工作区资源按Run、Work及本次预约生成有界唯一标识，跨运行与受控重做不复用旧分配。
+
+方案补全优先识别明确声明implementation.commit的最终集成，不因其他实施工作也有commit-resolved检查而改写其输出。最终集成可使用空writeScope分配工作区并创建无差异归档提交；空范围仍不授权文件修改，普通无提交检查的空范围开发分配继续拒绝。
+
 manifest v1 原形及 hash 语义保留；v2 允许同角色多个端点，显式默认绑定与 capabilityProfiles 随 Registry generation 原子提交。本地专家以稳定 agentKey 路由，历史身份不得复用。计划确认附 executionProfileHash；无 profile 继续默认绑定。调度用技能、输出、配置、健康、调用权限做硬筛选，按优先级、已提交的队列观测和端点 ID 稳定排序，不调用评分模型。先选人再做该配置的资源规划，准入重验投影，原子冻结选择、资源与派发；同角色单 Attempt／每 Run 两角色并发限制不变。
 
 repo.writeFile、repo.deleteFile、repo.commit、tests.start 提供只读 inspect，复用参数、绑定与路径检查；审计持久化后再次授权，再由原围栏和 CAS 执行。已有 operation 优先检查不可变请求，沿用原 query/reconcile。批准的目录前缀语义保留，不开放 glob。MCP 严格 v1 请求不增加客户端 preflightId。首期不覆盖任意 Shell 或独立远端工具的执行边界。
+
+本地完整流水线的pipeline.start同样执行固定定义／工作区写许可预检、持久审计和再次授权；缺少必需inspector或审计存储时关闭启动。Runner作业仍由原流水线Coordinator创建，不由报告查询创建。
 
 ---
 
@@ -1630,13 +1644,16 @@ Provider可显式配置responseMode:sse；未配置仍用原JSON，冻结配置�
 
 #### 12.2026-11-16 工作台模型接入设置（P0-06 开发增量）
 
-- 入口：侧边栏底部“更多”→“设置”打开弹窗，字段为 Provider、Endpoint、模型 ID、API Key。
-- API：`GET /api/v1/settings/model` 返回 `{configured,providerId,endpoint,model,hasApiKey,updatedAt}`；`PUT /api/v1/settings/model` 保存；`POST /api/v1/settings/model:test` 测试连接。
-- 模型列表：`POST /api/v1/settings/model:models` 接收 `{providerId,endpoint,apiKey?}`，返回 `{ok,status,message,models}`，不要求先填写模型、不保存接入信息。服务端请求 `{endpoint}/models`，复用 Runtime 的模型 ID 校验，去重后最多返回 1000 项。未提交新 Key 时，仅同 Provider 和规范化 Endpoint 可使用已有 Key；不透传上游错误，6 秒超时、响应最多 1 MiB、禁止重定向。
+- 入口：侧边栏底部“更多”→“设置”打开弹窗，字段为 Provider、API 协议下拉、Endpoint、模型 ID、API Key。协议目录为 Chat Completions／Responses／Anthropic Messages／Gemini／Ollama；切换后保留已有地址与模型。
+- API：`GET /api/v1/settings/model` 返回 `{configured,providerId,protocol,endpoint,model,hasApiKey,updatedAt}`；`PUT /api/v1/settings/model` 保存并返回 `applied`／可选 `applicationMessage`；`POST /api/v1/settings/model:test` 接受当前连接表单，省略请求体时兼容测试已有配置。模型设置同步 POST 均返回200，主对话客户端与旧工作台均须接受；不能套用领域命令的202规则。
+- 模型列表：`POST /api/v1/settings/model:models` 接收 `{providerId,protocol?,endpoint,apiKey?}`，返回 `{ok,status,message,models}`，不要求先填写模型、不保存接入信息。按协议请求 `/models` 或 Ollama `/api/tags`，复用 Runtime 的 `modelId` 校验（兼容冒号／斜杠），去重后最多返回 1000 项；目录仍分页时明确提示。未提交新 Key 时，仅同 Provider、协议和规范化 Endpoint 可使用已有 Key，保存接口同样遵循此边界；Ollama 可无 Key。不透传上游错误，6 秒超时、响应最多 1 MiB、禁止重定向。
 - 安全：API Key 只写本机 0600 文件，不写数据库、不回显、不写日志；非法 Endpoint 返回 `MODEL_ENDPOINT_INVALID`，未配置测试返回 `MODEL_KEY_REQUIRED`。
-- 生效：保存后需重启；预览启动器读取设置并尝试接入 Runtime，失败回退无模型并记录。
-- UI 状态：保存成功显示“已保存。重启服务后生效。”；测试连接显示状态码分类，不显示密钥。
-- 模型交互：打开已配置接入时自动读取只读模型元数据，也可点击“获取模型列表”／“刷新列表”；下拉框保留当前配置，提供“手动输入模型 ID”。失败或空列表保留现有模型并开放手动输入，不预置服务商可用列表。修改 Provider／Endpoint／Key 或关闭弹窗会中止请求并使旧结果失效，迟到结果不得替换新列表；保存后清空页面密钥输入。
+- 生效：保存完整配置后平台立即选择默认 Provider，新对话处理和新准备派发使用新配置；在途处理与已冻结Run角色保持原配置。
+- UI 状态：应用成功显示“已保存并生效”，同步刷新主对话模型能力；应用失败单独说明，不能仅凭文件写入显示可用。测试按钮依据当前表单的接入信息及可复用密钥启用，无需先保存；连接测试显示HTTP、超时或网络分类，不显示密钥或上游正文。
+- 模型交互：打开已配置接入时自动读取只读模型元数据，也可点击“获取模型列表”／“刷新列表”；下拉框保留当前配置，提供“手动输入模型 ID”。失败或空列表保留现有模型并开放手动输入，不预置服务商可用列表。修改 Provider／协议／Endpoint／Key 或关闭弹窗会中止请求并使旧结果失效，迟到结果不得替换新列表；协议切换和保存后清空页面密钥输入。GET／PUT 返回所选 `protocol`；省略协议的旧配置按 `openai-completions` 兼容。
+- 对话选择：输入区底部增加紧凑模型按钮，与模式／发送并列，目录向上展开，支持搜索、刷新、选中标记及“跟随默认”；窄屏限制弹层宽度并允许工具栏换行。模型列表由当前已保存接入发现，失败保留当前选择并提供设置入口；只读或原发送待核实时禁用切换。
+- 接口与草稿：设置视图增加非秘密connectionRevision；conversationInput／conversationSummary增加可选modelSelection={model,connectionRevision}，null跟随默认。选择保存在IndexedDB草稿和原发送信封，不修改全局设置；刷新、附件上传和原键恢复不改变已固定选择。新消息先检查会话写权限、接入版本；旧版本返回409并提示重新选择。配置保存后刷新模型目录与能力，在途轮次不切换。
+- 明确拒绝恢复：收到MODEL_SELECTION_UNAVAILABLE说明本次消息未准入，将原发送信封保留为FAILED并解除草稿pending，正文／附件保持，刷新目录后允许重新选择及明确发送；网络未知或本机保存失败继续保留原pending，不换键重发。
 
 
 #### 12. 工作台视觉规范落地（2026-11-17）
@@ -1763,7 +1780,9 @@ GET /api/v1/conversations/{id}/execution-details?sessionId=... 在会话ACL下�
 
 ### 12. A2A 协作工作台增量（2026-12-01）
 
-主对话、原工作台和执行详情直接显示真实 A2A 摘要，展开为专家分工、协作过程、安全检查、恢复核对。普通助手／未派发／默认绑定／池选择分开显示；范围预检不计入实际安全拦截。按 Work 筛选、原 Task／Attempt／Trace ID 与提交依据可见，核对按钮仅创建原任务查询。
+2026-12-03 新增完整本地入口：通过scripts/local-a2a-adapter.mjs和可信部署JSON装配，tools/a2a-harness初始化隔离订单源码、存储与固定检查配方。原预览及用户数据保留。conversation-capabilities可返回orchestration=a2a，普通开发请求进入专业流程；按当前问题补充、方案审阅及原确认按钮继续，确认包含executionProfileHash。真实派发后才展示参与统计；静态部署探测不计入业务调用或测试。
+
+2026-12-04 交互修订：对话工作台将 A2A 过程集中在右侧执行详情的协作页，主对话保留消息、输入与必要方案确认，不重复插入过程卡片；原工作台保留协作入口。按业务工作分组展示专家分工、中文动作、当前状态、原失败原因与前置依赖，原操作／工作／执行尝试／端点／追踪标识仅在诊断折叠中显示。普通助手／未派发／默认绑定／池选择分开显示；范围预检不计入实际安全拦截。核对按钮仅创建原任务查询。失败原因来自原 Runtime／独立核验记录，原 Git 提交可展示为代码已保存，不能推断候选提交、核验通过或用户接受；最后一个模型响应不代表工作仍在进行。
 
 新增当前用户鉴权路由：GET /api/v1/runs/:runId/collaboration、team，POST/GET recovery-checks，POST operation-preflights（仅 PLAN_SCOPE），POST plans/:planRevision/execution-profile。协作快照采用有界缓存和主体／范围绑定游标；每页重新鉴权。现有 /events 以 eventSchema=collaboration.v1 协商额外变动帧，不改变旧业务事件序号或旧客户端严格结构。分页暂停自动替换快照，断线降级轮询；前端不负责赋予执行权限。
 
@@ -2167,6 +2186,12 @@ PROFILE_PREPARE 把配额 prepare 纳入唯一阶段；prepare 前最后核实�
 
 
 ### 13. A2A 原任务恢复核对增量（2026-12-01）
+
+2026-12-03 本地验证消费器读取VERIFYING候选，使用按attempt稳定派生的原验证operation调用WorkVerifier；tester必须有原pipeline的独立质量材料。quality_report只查询和收集，不启动Job。查询异常有界退避，原候选和未知状态保留；验证通过才由原事务推进Work及依赖，不把候选提交直接视为接受交付。关闭顺序先停止主会话、调度、Runtime、MCP，再关闭拥有的Runner、其HTTP和存储，最后释放控制数据库。
+
+质量完成检查只将未结束的写操作视为未知副作用；正在执行的可信READ报告查询不能阻塞自己的收集事务。原Job、报告、源码和配置绑定仍全部核验。已知的报告校验错误以失败工具结果返回，不伪装成网络结果未知。对本地已失败Task，只有Worker证明模型响应／成本、全部工具、文件清理与Runner退出事实均已明确，才释放失败Attempt容量；启动前失败还须证明没有Runtime、模型、工具或工作区。原文件和失败记录保留，无模型重入。工作区、模型成本或写结果仍未知时不释放、不自动重做。
+
+流水线明确失败／取消且后续阶段跳过时，返回原流水线和阶段失败事实，不能等待不存在的报告。quality_report由宿主配置stopOnFailure并随Runtime快照冻结；保存失败工具结果后结束角色，不继续调用模型或伪造候选。完整材料的质量FAIL仍保留原质量结论，交由独立WorkVerifier处理。
 
 RecoveryCoordinator 持久领取检查，最多并发 2 项，租约 30 秒；查询失败按 2/4/8 秒有界退避。读取原派发、Inbox、Task、Runtime 和工具 query 事实，不创建新 Attempt，不发送第二次执行，也不重新进入模型循环。Runtime 查询设 10 秒截止；超时只记录暂无法核实，原状态不被推断为失败。
 
@@ -2626,6 +2651,10 @@ business_pending_writes 将 PREVIEW 和 RELEASE 的 DISPATCHED／UNKNOWN 写统�
 
 只读维护入口 scripts/check-a2a-collaboration.mjs 从真实业务 ID 重建预期关系并比对索引，使用读事务快照，报告缺失／多余关系；没有新索引的旧库返回 LEGACY_INCOMPLETE。此工具不写入索引、不改业务状态、不创建或恢复授权。测试删除的关系由检查发现，协作源对象和原执行均未变化。
 
+2026-12-03 无新迁移：计划与专家能力要求复用61表在同一Worker事务发布，profile写入失败不留半份计划；架构请求新增可选的冻结目录，原请求省略时可读。新增内部registerRuntimePrompt与listPendingWorkVerifications供可信本地装配使用，不增加匿名HTTP写入口。提示词按当前项目owner、角色和内容hash注册，已有内容引用不改写。待验证读取有界，最终完成仍经原WorkVerifier及recordVerifiedWork校验。
+
+新增内部settleUnstartedRuntimeFailure／settleKnownRuntimeFailure，限定原本地失败Task、当前项目所有者及完整终态证明，在同一Worker事务释放失败Attempt占用；不能提交成功或重发执行。未完成的repo操作、非READY工作区、未知模型成本、未退出Job均拒绝结算。质量完成按tool_operations冻结的effect_class区分READ与写操作，保留写入结果未知保护。WorkVerifier从宿主调用中明确提取严格命令字段，角色等消费元数据不会进入Worker请求。
+
 ---
 
 ## 15. 验证与验收追踪
@@ -3057,5 +3086,11 @@ implement-workbench-space-management 的开发证据见 project/evidence/P1-08/w
 局部 AC-01～AC-24 与既有产品／技术专项的逐项映射、真实执行结果和剩余项见 project/evidence/P1-03/a2a-collaboration-development/。新增验证包括 manifest v1/v2、同角色双端点真实 HTTP、确定性选人及准入回滚、原任务核对幂等、鉴权分页、伪造活动预检拒绝、真实文件审计／撤权／CAS、trace 异步关联与有界导出、60→61 迁移及已知旧摘要拒绝边界、真实 React 工作台四视图及 WebSocket 更新。
 
 本次核实的默认部署配置没有模型、A2A 或 Runner，当前 PATH 无可用的 Docker；本次真实 HTTP／SQLite／文件／浏览器验证不等同于真实模型研发和 Linux/gVisor 隔离验收。独立远端恢复、完整订单场景、生产灰度与独立技术评审继续列未完成。工作包状态和阶段门槛不随文档或局部测试自动通过。
+
+2026-12-03 追加本地运行链路补全，历史段落保留其日期范围。新验证覆盖计划／profile原子性与原目录冻结、owner提示词边界、a2a意图路由、真实订单代码与node:test／Chromium／HTTP检查、固定镜像和实际挂载硬配额。gVisor以完整发布包及SHA-512核实，检查镜像固定repository摘要；部署自检没有项目或凭据挂载，单列基础设施事实，不作为业务测试。实际通过、失败、条件跳过及未验范围记录在project/evidence/P1-03/a2a-local-runtime-development/实施与验证记录.md，不由材料生成推导验收通过。
+
+运行发现的隐式else覆盖位置按报告解析器的同一身份规则正规化为null，不丢分支或降低阈值；回归以真实Git源码和固定Istanbul插桩比对原始报告拓扑。补充READ收集自等待及未知写入仍拒绝、模型能力不串用、共享MCP快照有界、启动前与已知失败结算、空差异集成提交的检查。独立运行的真实成功与保留失败均记录，不能以修复后通过改写早期结果；WSL交换分区限制告警及生产隔离／停止全项未验单列。
+
+实际本地接入已完成三位专家、四项Work及四个gVisor Job；两组原生四测试、HTTP／Chromium与独立WorkVerifier通过。核对原Task前后模型／工具／Task／Job计数保持17／15／4／4。五次实际安全请求通过，计划范围拒绝单列；完整数据见a2a-local-runtime-development。流水线Job由原阶段回执投影到协作视图，关联实际启动工具；未知／跳过阶段不造Job。此为本地实施与检查验证，不替代Run交付、用户接受或G0～G4。
 
 <!-- END: DevMesh V1.1 详细设计整合区 -->

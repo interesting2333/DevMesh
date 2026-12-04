@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { ids,opaqueKey,revision,sha256 } from '@devmesh/contracts';
+import { ids,opaqueKey,revision,sha256,role } from '@devmesh/contracts';
 const claim={endpointId:opaqueKey,taskId:opaqueKey,workerId:opaqueKey,claimToken:opaqueKey};
 const activation={activationId:ids.activation};
 export const runtimeRequests={
+ registerRuntimePrompt:z.strictObject({principalId:opaqueKey,runId:ids.run,role,contentHash:sha256}),
  getExecutionHost:z.strictObject(claim),
  getRuntimeWorkspaceRecovery:z.strictObject(claim),
  reconcileRuntimeWorkspaceResult:z.strictObject(claim),
@@ -31,6 +32,7 @@ export interface RuntimeToolView {operationId:string;activationId:string;session
 export interface RuntimeWorkspaceResult {activationId:string;allocationOperationId:string;commitOperationId:string|null;archiveOperationId:string|null;stepNo:number;contentHash:string;output:Record<string,unknown>}
 export interface RuntimeWorkspaceRecovery {host:ExecutionHostView;config:Record<string,unknown>;result:RuntimeWorkspaceResult|null}
 export interface RuntimeResults {
+ registerRuntimePrompt:{artifactId:string;sha256:string};
  getExecutionHost:ExecutionHostView;
  getRuntimeWorkspaceRecovery:RuntimeWorkspaceRecovery;
  reconcileRuntimeWorkspaceResult:{artifactId:string;sha256:string;schemaId:string};

@@ -1,19 +1,21 @@
 # DevMesh A2A 工作台展示与接入说明
 
-更新：2026-12-01。对应分支 `feat/conversation-workbench-A2A`。
+更新：2026-12-04。对应分支 `feat/conversation-workbench-A2A`。
 
 ## 1. 用户能直接看到什么
 
-进入现有对话或原工作台，当前 Run 下方会出现“A2A 研发协作”卡片。展开后有四个视图；执行详情的协作页也可以查看同一份记录。
+进入对话后，从右侧“执行详情 → 协作”查看当前 Run 的研发过程；主对话不再重复插入流程卡片，便于继续输入。原工作台保留独立协作入口。协作页以业务工作为单位呈现专家、动作与结果，提供四个视图；原始标识与错误码收进“诊断信息”，排障时再展开。
 
 | 展示位置 | 展示的真实内容 | 向用户说明的价值 |
 | --- | --- | --- |
 | 专家分工 | 已选端点、工作目标、前置依赖、技能、默认绑定／专家池、候选淘汰原因 | 看清谁负责什么、为什么选择它；只选必要专家，不额外调用评判模型 |
-| 协作过程 | 原 Task、Attempt、模型步骤、工具、Runner Job、成果与验证；可按工作筛选，展开查看原始 ID／commit | 能从失败工作找到实际执行与成果依据；任务提交和平台验证分别显示 |
+| 协作过程 | 按工作分组的中文动作、状态、失败原因与后续等待；原 Task、Attempt、工具、Job 和 commit 位于诊断信息 | 能看懂工作停在哪一步并追溯原依据；代码已保存、成果提交和平台验证分别显示 |
 | 安全检查 | 允许的文件范围、实际请求的允许／拒绝、具体原因、受影响路径；计划范围预检单独标注 | 看见工具端实际执行了哪些约束，避免把一段安全提示当成执行控制 |
 | 恢复核对 | 点击“核对原任务”、后台检查进展、原 Task 关联、仍有未知操作时的等待说明 | 断线或回复丢失后先找原记录，避免重复修改和重复花费 |
 
 顶部统计来自当前 Run 的数据库事实。“专家已选定”不等于专家已运行；只有存在真实 A2A 受理记录，才显示“A2A 已参与”。普通主助手执行显示“主助手执行”，未派发显示“尚未派发”。没有数据时呈现空状态，不生成示例调用链。
+
+失败原因由协作查询从原执行／核验记录只读投影，不返回模型响应、工具参数或上游错误正文。原 Git 提交只说明代码已保存。例如开发专家提交代码后最终输出格式不合法，应显示“结果格式未通过校验，后续工作未开始”，不能显示为测试失败、成果已核验或持续执行。更新页面和查看诊断不自动重跑失败工作。
 
 页面复用 `/events`，通过 `eventSchema=collaboration.v1` 订阅协作变动提示。业务事件序号保持原语义，旧客户端不会收到不认识的新帧。断线时每 3 秒核对一次快照；浏览更多分页时暂停自动替换，并提示是否有新进展。
 
@@ -36,7 +38,11 @@ export async function createCollaborationConfig() {
 }
 ```
 
-此骨架依赖部署方已有的 `loadDeployment()`，不能单独启动应用。完整参数类型见 `packages/platform-core/src/collaboration.ts` 的 `CollaborationOptions`，可运行的受控集成组合参考 `tests/fixtures/verification-composition.mjs`；测试中的模型和 Runner 后端不能复制为真实验收结果。
+此骨架依赖部署方已有的 `loadDeployment()`，不能单独启动应用。仓库另提供可直接装配的 `scripts/local-a2a-adapter.mjs`，准备步骤见 [本地执行配方](../tools/a2a-harness/README.md)：使用已保存的真实模型、v2 专家目录、受控 Git、认证 MCP、gVisor Runner 和独立质量核验。执行工作区必须位于实际容量受限的独立挂载，镜像须固定摘要；普通目录和未装配环境不会被标为可执行。
+
+该配方用于独立订单示例，接口测试与浏览器测试由不同技能的 tester 端点承担。浏览器交互使用真实 Chromium，测试／覆盖率从原作业收集。`DEVMESH_A2A_DEPLOYMENT` 指向部署方维护的可信 JSON，再运行 `pnpm dev:a2a --adapter scripts/local-a2a-adapter.mjs`。普通 `dev-preview` 仍是需求／计划预览；进入 A2A 服务后再创建需要实际执行的任务。
+
+完整参数类型见 `packages/platform-core/src/collaboration.ts` 的 `CollaborationOptions`。受控集成夹具仍见 `tests/fixtures/verification-composition.mjs`；夹具模型和 Runner 后端不能复制为真实验收结果。
 
 | 必需配置 | 接入已有实现的要求 |
 | --- | --- |
@@ -56,7 +62,7 @@ export async function createCollaborationConfig() {
 ## 3. 如何启用“按能力选专家”
 
 1. 部署 manifest v2，为同角色端点配置不同的稳定 `agentKey`、技能和能力配置，设置明确的默认绑定。v1 清单和没有能力要求的旧计划继续使用默认专家。
-2. 计划确认前，部署方或计划集成通过 `POST /api/v1/runs/:runId/plans/:planRevision/execution-profile` 写入每项 Work 的要求：`requiredSkills`、计划已有 `outputSchemaIds`、允许的 `allowedExecutionProfileRefs`，以及 `selectionPolicyVersion`。服务端计算 hash；本期没有面向普通用户的能力目录编辑器。
+2. v2 装配的方案准备会冻结可信专家目录，让 architect 为每项 Work 声明技能要求；宿主从该目录推导角色允许配置及计划输出协议，并在同一事务发布计划与执行要求。缺失、重复、未知工作或保存失败均不发布半成品。旧计划保持原语义。已有部署也可在确认前通过 `POST /api/v1/runs/:runId/plans/:planRevision/execution-profile` 写入要求；本期没有面向普通用户的能力目录编辑器。
 3. 用户确认时携带该 hash。确认后不能原地替换要求；需要变更时创建并重新确认新计划版本。
 4. 调度按技能、输出协议、可用配置、健康、权限筛选，再按配置优先级、评估时队列长度、端点 ID 排序。分配器必须按传入的 `selection.executionProfileRef` 选择对应模型／工具／Runner 资源，不能复用另一个专家的资源配置。
 5. 准入事务重新核对 generation／projection／计划依据，冻结选择与资源。页面展示实际选择和候选原因；没有合适专家时保留排队原因，不占用执行资源。
@@ -84,6 +90,8 @@ node scripts/check-a2a-collaboration.mjs --database D:/deployment/data/db/devmes
 本轮页面实图：[专家分工](../project/evidence/P1-03/a2a-collaboration-development/screenshots/team.png)、[协作过程](../project/evidence/P1-03/a2a-collaboration-development/screenshots/trace.png)、[安全检查](../project/evidence/P1-03/a2a-collaboration-development/screenshots/security.png)、[恢复核对](../project/evidence/P1-03/a2a-collaboration-development/screenshots/recovery.png)。安全截图中的拒绝来自“计划范围预检”，所以顶部“真实请求被拒绝”仍为 0；它没有被冒充为一次实际写入拦截。
 
 要展示真实研发闭环，先接入上述模型、Runner 与工作区，再按实施文档第 13 章执行“订单租户隔离”场景，保留原模型计数、文件前后 hash、Task／Job、报告和 commit。同角色双端点不等于跨框架互通实测；独立远端仍需单独接入验收。
+
+2026-12-03本地真实接入已验证：developer、接口tester和浏览器tester三位专家完成四项Work，4个gVisor Job成功、原生测试与HTTP／Chromium通过；原Task核对不增加模型／工具／Job调用。协作过程直接读取原流水线作业回执，显示启动工具→Job→报告→独立验证。安全页分别展示实际请求检查和计划范围预检。具体原始材料、保留失败及未验边界见[运行链路验证记录](../project/evidence/P1-03/a2a-local-runtime-development/实施与验证记录.md)。四项Work完成并不自动完成交付／用户接受；本机原预览与完整A2A入口分开使用。
 
 ## 5. 可选诊断追踪与升级
 

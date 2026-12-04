@@ -57,6 +57,7 @@ test('pipeline MCP freezes independent stages and returns real Runner log/output
   const log=await f.call('pipeline.logs',{pipelineId:p.pipelineId,ordinal:0,offset:0,limit:65536});assert.equal(Buffer.from(log.data,'base64').toString(),'controlled backend log\n');
   const outputs=await f.call('pipeline.artifacts',{pipelineId:p.pipelineId});assert.equal(outputs.stages.length,2);assert.ok(outputs.stages.every(s=>s.outputs[0].sha256.length===64));
   assert.equal((await f.r.layout.store.request('inspect',{})).jobs,2);
+  const collaboration=await f.storage.request('getCollaboration',{principalId:'user_1',runId:f.p.runId}),jobs=collaboration.nodes.filter(node=>node.kind==='job');assert.deepEqual(jobs.map(node=>node.reference).sort(),p.stages.map(stage=>stage.jobId).sort());assert(jobs.every(node=>node.state==='EXITED'&&node.attemptId===f.p.attemptId));for(const job of jobs)assert(collaboration.edges.some(edge=>edge.to===job.id&&edge.relation==='called'));assert.equal(JSON.stringify(jobs).includes('permit'),false);
   const db=new DatabaseSync(join(f.local.dataRoot,'db/devmesh.sqlite'));try{
     const receipts=db.prepare('SELECT * FROM pipeline_stages WHERE pipeline_id=? ORDER BY ordinal').all(p.pipelineId),facts=receipts.map(r=>JSON.parse(r.job_json));
     assert.deepEqual(facts.map(j=>j.executionProfile.commandHash),[['pnpm','install','--offline'],['pnpm','build']].map(argv=>createHash('sha256').update(canonical(argv)).digest('hex')));assert.ok(facts.every(j=>j.executionProfile.runnerId==='runner.test'&&j.endedAt!==null));

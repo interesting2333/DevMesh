@@ -1,4 +1,5 @@
 import {planAdmissionTable} from './plan-admissions.js';
+import {createCollaborationDomain} from './collaboration-domain.js';
 import type {DatabaseSync,SQLInputValue} from 'node:sqlite';
 import {parseContract,preparationDelegation,preparationProfile,architectOutput,inspectPlan} from '@devmesh/contracts';
 import {canonical} from './json.js';
@@ -235,7 +236,10 @@ export function createPreparationDomain(db:DatabaseSync,h:PreparationHelpers){
         const requirements=new Set((context.requirements?.requirements as {id:string}[]|undefined)?.map(r=>r.id));
         const {issues}=inspectPlan(draft,{requirementIds:requirements,hasArtifact:ref=>artifacts.has(canonical({artifactId:ref.artifactId,sha256:ref.sha256}))});
         if(issues.length)throw new StorageError('PLAN_INVALID',422,'Draft references are invalid',{issues:issues.slice(0,100)});
-        return h.publishPlanFacts(run,draft.requirementRevision,Number(get('SELECT coalesce(max(revision),0) n FROM plan_revisions WHERE run_id=?',run.run_id!)?.n??0)+1,draft,input.planContentHash!,String(job.operation_id));
+        const planRevision=Number(get('SELECT coalesce(max(revision),0) n FROM plan_revisions WHERE run_id=?',run.run_id!)?.n??0)+1;
+        const published=h.publishPlanFacts(run,draft.requirementRevision,planRevision,draft,input.planContentHash!,String(job.operation_id));
+        if(input.executionRequirements){const basis={schemaVersion:'devmesh.plan-execution-profile.v1' as const,runId:String(run.run_id),planRevision,...input.executionRequirements},owner=required(get('SELECT owner_id FROM projects WHERE project_id=?',run.project_id!));createCollaborationDomain(db).configureProfileInTransaction({principalId:String(owner.owner_id),profile:{...basis,profileHash:digest(canonical(basis))}});}
+        return published;
       })();
       exec('UPDATE preparation_jobs SET result_artifact_id=? WHERE job_id=?',result.artifactId,a.job_id!);settle(a,t,'SUCCEEDED');
       exec('UPDATE operations SET result_json=? WHERE operation_id=?',canonical(result),job.operation_id!);return result;

@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { SqliteStorage } from '@devmesh/storage-sqlite';
+import {StorageError} from '@devmesh/storage-sqlite';
 import type { AgentRuntime,ExecutionClaim } from './runtime.js';
 
 /** Optional bounded consumer. Construction alone never starts model calls. */
@@ -29,11 +30,13 @@ export class RuntimeConsumer {
  }
  private async consume(claim:ExecutionClaim){
   const snapshot=await this.storage.request('getAcceptedTaskSnapshot',claim);
+  const host=await this.storage.request('getExecutionHost',claim).catch(()=>undefined);
   const outcome=await this.runtime.execute(claim,this.#abort.signal);
   if(outcome.state==='reconcile'){await this.storage.request('reconcileRuntimeTask',{...claim,reason:outcome.code});return;}
   if(outcome.state==='completed')return; // Publication already committed the Task.
   const status={state:'TASK_STATE_FAILED',timestamp:new Date().toISOString()};
   await this.storage.request('settleAcceptedWork',{...claim,state:'failed',snapshot:{...snapshot,status,artifacts:[],metadata:{...(snapshot.metadata as object),runtimeError:outcome.code}}});
+  if(host)for(const method of ['settleUnstartedRuntimeFailure','settleKnownRuntimeFailure'] as const)try{await this.storage.request(method,{principalId:host.principalId,runId:host.runId,attemptId:host.attemptId});break;}catch(error){if(!(error instanceof StorageError&&['RUNTIME_FAILURE_NOT_PROVEN','ATTEMPT_STATE_CONFLICT','RESOURCE_NOT_FOUND','FORBIDDEN'].includes(error.code)))throw error;}
  }
  async stop(){this.#stopped=true;this.#abort.abort();await this.#loop;await Promise.allSettled(this.#active);}
 }

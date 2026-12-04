@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {fileURLToPath} from 'node:url';
-import {readMigrations,applyMigrations,checkHistory} from '../packages/storage-sqlite/dist/migrations.mjs';
+import {readMigrations as readAllMigrations,applyMigrations,checkHistory} from '../packages/storage-sqlite/dist/migrations.mjs';
+const readMigrations=directory=>readAllMigrations(directory).filter(migration=>migration.version<=61);
 const source=fileURLToPath(new URL('../packages/storage-sqlite/migrations/',import.meta.url));
 const legacy='45ce2d340eb95f0d9a90a1023ad8b4bad1a6c93c8a8c490d26f3f18d41ee3563';
 

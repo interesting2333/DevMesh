@@ -2,6 +2,8 @@
 
 DevMesh 是一个以 A2A 协作、MCP 工具调用和独立 Runner 为基础的多 Agent 研发平台，提供需求录入、理解与计划、协作和交付的工作台。
 
+真实 A2A 订单示例的本地装配与启动见 [本地执行配方](tools/a2a-harness/README.md)，工作台四项协作能力和已有环境接入见 [A2A 工作台说明](docs/DevMesh_A2A工作台展示与接入说明.md)。普通需求／计划预览与具备 Runner 的 A2A 执行服务分别启动；页面的执行能力取自实际装配。
+
 **想先在本机运行：按下面 1～4 步操作，再打开工作台。** 当前是本机单用户开发预览版；工作台可在不配置模型时启动，模型参与理解与计划需另行配置。计划确认后的自动实现尚未在预览入口接通，完整进度见 [任务台账](./project/任务台账.md)。
 
 ## 1. 准备环境、拉取代码
@@ -135,12 +137,14 @@ node scripts/dev-preview.mjs --config config/preview.local
 ## 配置模型（需要模型参与时）
 
 1. 打开左下角 **更多 → 设置**。
-2. 填写 Provider、Endpoint 和 API Key。Endpoint 使用 HTTPS，或本机回环 HTTP。
+2. 填写 Provider（接入名称），从“API 协议”下拉选择 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini 或 Ollama，再填写 Endpoint 和 API Key。DeepSeek 等兼容服务选择 Chat Completions；本机 Ollama 原生接口可不填 Key。Endpoint 使用 HTTPS，或本机回环 HTTP。[协议与地址说明](./docs/model-api-protocols.md)。
 3. 点击“获取模型列表”，从“模型”下拉框选择；也可选择“手动输入模型 ID”。已有接入打开设置时会自动获取列表，支持刷新；获取失败仍可手动填写。
-4. 保存设置，点击“测试连接”（测试已保存的接入信息）。
-5. 按下一节停止并重新启动服务；看到 `model-runtime-attached` 日志后，模型运行时已接入。
+4. 可先点击“测试连接”，直接检查当前填写的接入信息，无需先保存；测试读取模型目录，不代表推理或工具能力验证。
+5. 点击“保存设置”，看到“已保存并生效”后，后续对话立即使用所选配置，无需重启；正在处理的对话／工具循环继续使用原配置。
 
-API Key 保存在本机 `.devmesh-data/control/settings/model-secret.json`，不会写入 Git 或回显到页面。模型服务需要单独准备；没有 Key 也可以先完成安装和工作台启动。
+输入框底部的模型按钮可为当前对话选择模型，支持搜索、刷新与“跟随默认”。选择和草稿会保留，切换不会修改全局设置；发送后该条请求固定所选模型。修改接入配置后，已有指定模型的对话需重新选择，避免误用新地址或新密钥。
+
+API Key 保存在本机 `.devmesh-data/control/settings/model-secret.json`，不会写入 Git 或回显到页面。切换 Provider、协议或地址后，需为新接入填写 Key（Ollama 可无 Key）；旧配置省略协议时继续使用 Chat Completions。模型服务需要单独准备；没有 Key 也可以先完成安装和工作台启动。
 
 ## 日常启动、停止与更新
 
@@ -184,7 +188,7 @@ git rev-parse HEAD
 | `COOKIE_AUTH_NOT_CONFIGURED` | 另开终端执行 `node scripts/dev-preview-proxy.mjs`，访问 `http://127.0.0.1:3211/` |
 | `EADDRINUSE` | 3210 或预览关闭端口 3212 已被占用，先检查是否有上次启动的服务 |
 | `STORAGE_LOCKED` | 检查旧进程是否仍在运行；确认已退出后按日志中的恢复令牌处理，详见部署指南 |
-| 模型设置保存后没有生效 | 测试连接后重启服务，确认出现 `model-runtime-attached` 日志 |
+| 模型设置保存后没有生效 | 检查保存反馈是否为“已保存并生效”；若提示应用失败可重试保存，已在途请求仍沿用原配置 |
 
 ## 开发与项目管理
 

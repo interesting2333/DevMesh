@@ -26,6 +26,15 @@ test('tool argument fragments assemble once and never enter display callbacks',a
  const observed=[],value=await f.provider.complete({...request,tools:[{name:'repo_read',description:'read',parameters:{type:'object'}}]},undefined,text=>observed.push(text));assert.deepEqual(observed,[]);assert.deepEqual(value.toolCalls,[{id:'call_1',name:'repo_read',arguments:'{"path":"README.md"}'}]);assert.equal(value.usage.source,'estimated');assert.equal(f.state.calls,1);
 });
 
+test('compatible gateway chunks may omit an unfinished reason and report a different audited model name',async t=>{
+ const fragment={id:'chat_stream_fixture',model:'deepseek/deepseek-flash',choices:[{index:0,delta:{role:'assistant'}}]},terminal=chunk({content:'{"reply":"你好"}'},'stop',{model:'deepseek/deepseek-flash'});
+ const f=await fixture(t,(_req,res)=>res.end(frame(fragment)+frame(terminal)+done),{modelIdentity:'reported'});
+ const value=await f.provider.complete(request);assert.equal(value.model,'fixture-model');assert.equal(value.resolvedModel,'deepseek/deepseek-flash');assert.equal(value.content,'{"reply":"你好"}');
+ const drift=await fixture(t,(_req,res)=>res.end(frame(fragment)+frame(chunk({},'stop',{model:'other/model'}))+done),{modelIdentity:'reported'});await assert.rejects(drift.provider.complete(request),error=>error.code==='MODEL_STREAM_ID_MISMATCH');
+ const incomplete=await fixture(t,(_req,res)=>res.end(frame(fragment)+done),{modelIdentity:'reported'});await assert.rejects(incomplete.provider.complete(request),error=>error.code==='MODEL_STREAM_INCOMPLETE');
+ const unsafe=await fixture(t,(_req,res)=>res.end(frame({...terminal,model:'<script>'})+done),{modelIdentity:'reported'});await assert.rejects(unsafe.provider.complete(request),error=>error.code==='MODEL_ID_MISMATCH');
+});
+
 test('incomplete or invalid SSE has an unknown outcome and is never automatically repeated',async t=>{
  const cases=[
   ['missing DONE',frame(chunk({content:'partial'},'stop')),'MODEL_STREAM_INCOMPLETE'],

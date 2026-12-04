@@ -1,0 +1,6 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {createStore,statuses}=require('../src/server/order-store.cjs');
+test('tenant isolation',()=>{const store=createStore();try{const other=store.add('b','PAID',10);store.add('a','PENDING',20);assert.equal(store.get('a',other),null);assert.equal(store.list('a').total,1);assert.equal(store.list('b').items[0].id,other);}finally{store.close();}});
+test('pagination boundaries',()=>{const store=createStore();try{for(let n=0;n<3;n++)store.add('a','PAID',n);assert.equal(store.list('a',{page:2,pageSize:2}).items.length,1);assert.equal(store.list('a',{page:3,pageSize:2}).items.length,0);for(const page of [0,-1,1.2])assert.throws(()=>store.list('a',{page}));for(const pageSize of [0,-1,101,1.2])assert.throws(()=>store.list('a',{pageSize}));}finally{store.close();}});
+test('order validation',()=>{const store=createStore();try{for(const status of statuses)assert(store.add('a',status,0)>0);assert.throws(()=>store.add('','PAID',1));assert.throws(()=>store.add('a','UNKNOWN',1));assert.throws(()=>store.add('a','PAID',-1));assert.throws(()=>store.add('a','PAID',1.5));assert.equal(store.get('a',999),null);}finally{store.close();}});
